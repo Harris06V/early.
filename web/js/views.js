@@ -105,12 +105,12 @@ export function discoverHtml(ctx) {
 
   return `
   <section class="hero">
-    <h1>${newSince ? `<em>${newSince} new</em> ${newSince === 1 ? 'role' : 'roles'} since you last looked.` : 'Find your next opportunity.'}</h1>
-    <p>Get there before everyone else.</p>
+    <h1>${newSince ? `<em>${newSince} new</em> since your last visit` : `${forYou.length.toLocaleString()} open roles for you`}</h1>
     <div class="stats">
-      <span><b>${forYou.length.toLocaleString()}</b> open for you</span>
+      ${newSince ? `<span><b>${forYou.length.toLocaleString()}</b> open for you</span>` : ''}
       <span class="fresh"><b>${today}</b> new today</span>
       <span><b>${week}</b> this week</span>
+      <span><b>${open.length.toLocaleString()}</b> total open</span>
     </div>
   </section>
 
@@ -161,7 +161,7 @@ export function discoverHtml(ctx) {
   ${results.length
     ? `<ul class="rows">${results.slice(0, limit).map((j) => rowHtml(j, { lastVisit, now })).join('')}</ul>
        ${results.length > limit ? `<div class="more"><button class="btn" data-action="more">Show more <span class="tab-count">${(results.length - limit).toLocaleString()}</span></button></div>` : ''}`
-    : `<div class="empty"><h3>Nothing here yet.</h3><p>${query ? 'Try a different search, or ' : ''}<button class="link" data-action="reset-filters">reset your filters</button>.</p></div>`}`;
+    : `<div class="empty"><h3>No matching roles</h3><p>${query ? 'Try a different search, or ' : ''}<button class="link" data-action="reset-filters">reset your filters</button>.</p></div>`}`;
 }
 
 /** Saved / applied items keep a snapshot so they survive the posting being pulled. */
@@ -171,15 +171,15 @@ function resolveJob(id, snap, jobsById) {
 
 export function savedHtml({ jobsById, now }) {
   const items = Object.entries(state.saved).sort((a, b) => b[1].savedAt - a[1].savedAt);
-  if (!items.length) return `<section class="hero"><h1>Saved</h1><p>Bookmark roles to come back to them.</p></section><div class="empty"><p>Nothing saved yet. Use the bookmark on any role.</p></div>`;
-  return `<section class="hero"><h1>Saved</h1><p>${items.length} role${items.length > 1 ? 's' : ''} on your shortlist.</p></section>
+  if (!items.length) return `<section class="hero"><h1>Saved</h1></section><div class="empty"><p>Nothing saved yet. Use the bookmark on any role.</p></div>`;
+  return `<section class="hero"><h1>Saved</h1><p>${items.length} saved role${items.length > 1 ? 's' : ''}</p></section>
     <ul class="rows">${items.map(([id, s]) => rowHtml(resolveJob(id, s.job, jobsById), { now, side: `<span class="age baseline">Saved ${esc(formatDate(s.savedAt))}</span>` })).join('')}</ul>`;
 }
 
 export function applicationsHtml({ jobsById, now }) {
   const apps = Object.entries(state.applications);
   const counts = Object.fromEntries(APPLICATION_STATUSES.map(([id]) => [id, apps.filter(([, a]) => a.status === id).length]));
-  const head = `<section class="hero"><h1>Applications</h1><p>${apps.length ? `${apps.length} submitted. Keep the pipeline moving.` : 'Track every application from submitted to signed.'}</p></section>
+  const head = `<section class="hero"><h1>Applications</h1><p>${apps.length ? `${apps.length} submitted` : 'No applications tracked yet'}</p></section>
     <div class="stat-grid">${APPLICATION_STATUSES.map(([id, label]) => `<div class="stat"><span>${label}</span><b>${counts[id]}</b></div>`).join('')}</div>`;
   if (!apps.length) return `${head}<div class="empty"><p>When you apply, hit <b>Mark applied</b> on a role and it will show up here.</p></div>`;
 
