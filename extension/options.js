@@ -17,6 +17,10 @@ async function load() {
   $('url').value = s.conversationUrl;
   $('prefix').value = s.promptPrefix;
   $('notify').checked = s.notifications;
+  if (!s.conversationUrl) {
+    $('url').focus();
+    status('Paste the URL of the ChatGPT conversation that has your resume and instructions.');
+  }
 
   const local = await chrome.storage.local.get(['siteUrl', 'dataBase', 'lastPollAt', 'lastScanAt']);
   const ago = (ts) => (ts ? `${Math.max(0, Math.round((Date.now() - ts) / 60000))} min ago` : 'never');

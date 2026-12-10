@@ -86,6 +86,10 @@ async function captureFromUrl(url) {
 
 async function deliver(prompt) {
   const settings = await getSettings();
+  if (!settings.conversationUrl) {
+    await chrome.runtime.openOptionsPage();
+    return { ok: false, reason: 'Set your ChatGPT conversation URL in the extension settings first.' };
+  }
   const tab = await focusConversation(settings.conversationUrl);
   let result;
   try {
