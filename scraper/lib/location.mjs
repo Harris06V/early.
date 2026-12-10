@@ -1,0 +1,89 @@
+const GTA = [
+  'toronto', 'north york', 'scarborough', 'etobicoke', 'mississauga', 'brampton', 'markham', 'vaughan',
+  'richmond hill', 'oakville', 'burlington', 'pickering', 'ajax', 'whitby', 'oshawa', 'thornhill', 'concord',
+  'woodbridge', 'milton', 'newmarket', 'aurora, on', 'caledon', 'king city', 'stouffville', 'gta', 'greater toronto',
+];
+const ONTARIO = [
+  'waterloo', 'kitchener', 'cambridge, on', 'guelph', 'hamilton', 'ottawa', 'kanata', 'nepean', 'london, on',
+  'london, ontario', 'kingston', 'windsor, on', 'barrie', 'sudbury', 'peterborough', 'st. catharines', 'niagara',
+  'belleville', 'ontario',
+];
+const CANADA_CITIES = [
+  'vancouver', 'burnaby', 'surrey', 'richmond, bc', 'victoria, bc', 'kelowna', 'montreal', 'montréal', 'laval',
+  'quebec city', 'québec', 'calgary', 'edmonton', 'winnipeg', 'halifax', 'saskatoon', 'regina', 'fredericton',
+  "st. john's", 'moncton', 'british columbia', 'alberta', 'quebec', 'manitoba', 'nova scotia', 'saskatchewan',
+];
+const CA_PROVINCE = /,\s*(on|bc|ab|qc|mb|sk|ns|nb|nl|pe|pei|yt|nt|nu)\b/;
+const US_STATES = new Set(
+  'al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc'.split(' '),
+);
+const US_STATE_NAMES = /\b(california|new york|washington|texas|massachusetts|illinois|colorado|georgia|virginia|pennsylvania|new jersey|oregon|florida|north carolina|michigan|minnesota|arizona|utah|ohio|maryland|tennessee|wisconsin|connecticut|missouri|indiana|nevada)\b/;
+const US_CITIES = /\b(san francisco|new york|nyc|seattle|bellevue|redmond|mountain view|palo alto|menlo park|sunnyvale|san jose|santa clara|cupertino|los angeles|austin|boston|cambridge, ma|chicago|denver|atlanta|miami|bay area|silicon valley)\b/;
+const INTERNATIONAL = new RegExp(
+  `\\b(${[
+    'uk', 'united kingdom', 'england', 'scotland', 'london(?!, on)', 'edinburgh', 'manchester', 'ireland', 'dublin', 'germany', 'berlin', 'munich', 'hamburg', 'frankfurt', 'stuttgart',
+    'france', 'paris', 'netherlands', 'amsterdam', 'belgium', 'brussels', 'luxembourg', 'spain', 'barcelona', 'madrid', 'portugal', 'lisbon', 'italy', 'milan', 'rome',
+    'switzerland', 'zurich', 'zug', 'geneva', 'lausanne', 'austria', 'vienna', 'poland', 'warsaw', 'krakow', 'kraków', 'wroclaw', 'czech', 'prague', 'hungary', 'budapest',
+    'romania', 'bucharest', 'cluj', 'bulgaria', 'sofia', 'serbia', 'belgrade', 'ukraine', 'kyiv', 'estonia', 'tallinn', 'latvia', 'riga', 'lithuania', 'vilnius',
+    'sweden', 'stockholm', 'denmark', 'copenhagen', 'norway', 'oslo', 'finland', 'helsinki', 'greece', 'athens', 'turkey', 'istanbul', 'israel', 'tel aviv', 'haifa',
+    'uae', 'dubai', 'abu dhabi', 'saudi', 'riyadh', 'egypt', 'cairo', 'nigeria', 'lagos', 'kenya', 'nairobi', 'south africa', 'johannesburg', 'cape town',
+    'india', 'bangalore', 'bengaluru', 'hyderabad', 'pune', 'chennai', 'noida', 'gurgaon', 'gurugram', 'delhi', 'mumbai', 'kolkata', 'singapore', 'malaysia', 'kuala lumpur', 'penang',
+    'indonesia', 'jakarta', 'thailand', 'bangkok', 'philippines', 'manila', 'vietnam', 'hanoi', 'ho chi minh', 'japan', 'tokyo', 'osaka', 'china', 'beijing', 'shanghai', 'shenzhen',
+    'hangzhou', 'hong kong', 'taiwan', 'taipei', 'hsinchu', 'korea', 'seoul', 'australia', 'sydney', 'melbourne', 'new zealand', 'auckland', 'brazil', 'são paulo', 'sao paulo',
+    'argentina', 'buenos aires', 'colombia', 'bogota', 'bogotá', 'chile', 'santiago', 'peru', 'lima', 'uruguay', 'montevideo', 'mexico', 'guadalajara', 'costa rica', 'emea', 'apac', 'latam', 'europe',
+    'armenia', 'yerevan', 'azerbaijan', 'baku', 'kazakhstan', 'almaty', 'uzbekistan', 'tashkent', 'russia', 'moscow', 'belarus', 'minsk', 'moldova', 'pakistan', 'karachi', 'lahore', 'islamabad',
+    'bangladesh', 'dhaka', 'sri lanka', 'colombo', 'nepal', 'kathmandu', 'morocco', 'casablanca', 'tunisia', 'ghana', 'accra', 'rwanda', 'kigali', 'ethiopia', 'qatar', 'doha', 'bahrain', 'kuwait',
+    'jordan', 'amman', 'lebanon', 'beirut', 'cyprus', 'malta', 'iceland', 'slovakia', 'bratislava', 'slovenia', 'ljubljana', 'croatia', 'zagreb', 'albania', 'tirana',
+  ].join('|')})\\b`,
+);
+
+export const REGION_LABELS = {
+  gta: 'GTA',
+  ontario: 'Ontario',
+  remote_ca: 'Remote (Canada)',
+  canada: 'Canada',
+  us: 'United States',
+  remote_us: 'Remote (US)',
+  remote: 'Remote',
+  intl: 'International',
+  unknown: 'Unknown',
+};
+
+/** Maps a free-form location string to a coarse region used for relevance and filtering. */
+export function classifyLocation(raw) {
+  const s = ` ${String(raw || '').toLowerCase().replace(/\s+/g, ' ').trim()} `;
+  if (!s.trim()) return 'unknown';
+  const remote = /\b(remote|anywhere|virtual|work from home|distributed)\b/.test(s);
+
+  const stateCodes = [...s.matchAll(/,\s*([a-z]{2})\b/g)].map((m) => m[1]);
+  const hasCanadaWord = /\b(canada|can)\b/.test(s);
+  // ", CA" means California unless Canada is spelled out.
+  const caProvince = CA_PROVINCE.test(s);
+  const usState = stateCodes.some((code) => US_STATES.has(code) && !(code === 'ca' && hasCanadaWord));
+  const usAmbiguousCity = /waterloo,\s*ia|hamilton,\s*(oh|nj|mt)|london,\s*(ky|oh)|kingston,\s*ny|vancouver,\s*wa|ontario,\s*ca\b/.test(s);
+  const isGta = !usAmbiguousCity && GTA.some((city) => s.includes(city));
+  const isOntario = !usAmbiguousCity && (ONTARIO.some((city) => s.includes(city)) || /,\s*on\b/.test(s));
+  const canadaSignal = hasCanadaWord || caProvince || isGta || isOntario || (!usAmbiguousCity && CANADA_CITIES.some((city) => s.includes(city)));
+  const usSignal = /\b(united states|usa|u\.s\.a?\.?|us)\b/.test(s) || usState || US_STATE_NAMES.test(s) || US_CITIES.test(s);
+  const strongCanada = hasCanadaWord || caProvince || isGta || isOntario;
+
+  if (canadaSignal && (!usSignal || strongCanada)) {
+    if (isGta) return 'gta';
+    if (isOntario) return 'ontario';
+    return remote ? 'remote_ca' : 'canada';
+  }
+  if (usSignal) return remote ? 'remote_us' : 'us';
+  if (INTERNATIONAL.test(s)) return 'intl';
+  return remote ? 'remote' : 'unknown';
+}
+
+export function classifyLocations(locations) {
+  const regions = new Set((locations?.length ? locations : ['']).map(classifyLocation));
+  if (regions.size > 1) regions.delete('unknown');
+  return [...regions];
+}
+
+/** A posting is in scope if any location is in Canada or the US (or ambiguous/remote). */
+export function inScope(regions) {
+  return regions.some((r) => r !== 'intl');
+}

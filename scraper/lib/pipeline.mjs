@@ -1,0 +1,244 @@
+import { classifyLocations, inScope } from './location.mjs';
+import { detectDuration, detectTerms, isInternship, isPhD, isSoftwareRole, sortTerms, specialization } from './classify.mjs';
+import { cityOf, cleanUrl, fingerprint } from './ids.mjs';
+import { truncate } from './text.mjs';
+
+const HOUR = 3600000;
+const DAY = 24 * HOUR;
+/** A posting first seen now but published more than this long ago is a re-list, not news. */
+const STALE_MS = 72 * HOUR;
+const SENIOR = /\b(senior|sr\.?|staff|principal|manager|director|head of|new grad(uate)?)\b/i;
+
+export const sourceRank = (ats) => (ats === 'simplify' ? 1 : 3);
+
+export function isRelevant(job, prefs) {
+  if (job.regions.some((r) => prefs.homeRegions.includes(r))) return true;
+  return Boolean(job.tier && prefs.relocateTiers.includes(job.tier) && job.regions.some((r) => prefs.relocateRegions.includes(r)));
+}
+
+/** Validates and classifies a raw adapter posting. Returns null for anything out of scope. */
+export function normalizePosting(posting, source, companies, prefs) {
+  const title = String(posting.title || '').replace(/\s+/g, ' ').trim();
+  if (!title || !posting.url || !posting.id) return null;
+  const intern = isInternship(title) || (posting.internHint && !SENIOR.test(title));
+  if (!intern || !isSoftwareRole(title, posting.hint)) return null;
+  if (!prefs.includePhD && isPhD(title, posting.degrees)) return null;
+
+  const locations = [...new Set((posting.locations || []).map((l) => String(l).replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 12);
+  const regions = classifyLocations(locations);
+  if (!inScope(regions)) return null;
+
+  const company = companies.resolve(posting.company || source.company);
+  const description = posting.description ? truncate(posting.description, prefs.maxDescriptionChars) : null;
+  return {
+    id: posting.id,
+    company: company.name,
+    tier: company.tier,
+    domain: company.domain,
+    title,
+    url: cleanUrl(posting.url),
+    locations,
+    regions,
+    terms: sortTerms(posting.terms?.length ? posting.terms : detectTerms(title, description || '')),
+    duration: detectDuration(`${title}\n${(description || '').slice(0, 3000)}`),
+    spec: specialization(title),
+    coop: /\bco-?op\b|work term/i.test(title),
+    postedAt: posting.postedAt || null,
+    postedPrecise: Boolean(posting.postedPrecise && posting.postedAt),
+    description,
+  };
+}
+
+function citiesOverlap(a, b) {
+  const ca = new Set(a.map(cityOf).filter(Boolean));
+  const cb = b.map(cityOf).filter(Boolean);
+  if (!ca.size || !cb.length) return true;
+  return cb.some((c) => ca.has(c));
+}
+
+export function createStore({ jobs = [], state = {}, prefs, companies, now = Date.now() }) {
+  const byId = new Map(jobs.map((j) => [j.id, j]));
+  const alias = new Map();
+  const byFp = new Map();
+  const descriptions = new Map();
+  const created = [];
+  const quiet = new Set();
+  state.sources ??= {};
+  state.seen ??= {};
+
+  const index = (job) => {
+    for (const a of job.altIds || []) alias.set(a, job.id);
+    const fp = fingerprint(job.company, job.title);
+    if (!byFp.has(fp)) byFp.set(fp, []);
+    byFp.get(fp).push(job);
+  };
+  jobs.forEach(index);
+
+  const get = (id) => byId.get(id) || byId.get(alias.get(id));
+
+  function find(c, sourceId) {
+    const direct = get(c.id);
+    if (direct) return direct;
+    const candidates = byFp.get(fingerprint(c.company, c.title)) || [];
+    // Never merge two distinct postings from the same source.
+    return candidates.find((j) => state.seen[j.id]?.[sourceId] === undefined && citiesOverlap(j.locations, c.locations));
+  }
+
+  function create(c, source, baseline) {
+    const stale = c.postedAt && now - c.postedAt > STALE_MS;
+    const job = {
+      id: c.id,
+      company: c.company,
+      tier: c.tier,
+      domain: c.domain,
+      title: c.title,
+      url: c.url,
+      locations: c.locations,
+      regions: c.regions,
+      terms: c.terms,
+      duration: c.duration,
+      spec: c.spec,
+      coop: c.coop,
+      postedAt: c.postedAt,
+      postedPrecise: c.postedPrecise,
+      // Discovery time is when we first saw it, backdated to the publish time when the source reports it precisely.
+      firstSeenAt: c.postedPrecise && c.postedAt <= now ? c.postedAt : baseline && c.postedAt ? Math.min(c.postedAt, now) : now,
+      lastSeenAt: now,
+      status: 'open',
+      closedAt: null,
+      sources: [source.ats],
+      primary: source.ats,
+      rank: sourceRank(source.ats),
+      desc: false,
+      // baseline = we can't truthfully say when this appeared (it predates tracking and has no exact publish time).
+      baseline: Boolean((baseline && !c.postedPrecise) || stale),
+    };
+    byId.set(job.id, job);
+    index(job);
+    created.push(job);
+    // A source's first scan never notifies, even for postings with exact timestamps.
+    if (baseline) quiet.add(job.id);
+    return job;
+  }
+
+  function merge(job, c, source) {
+    const rank = sourceRank(source.ats);
+    if (rank >= (job.rank ?? 0)) {
+      Object.assign(job, { title: c.title, url: c.url, rank, primary: source.ats });
+      if (c.locations.length) job.locations = c.locations;
+    }
+    if (c.id !== job.id && !(job.altIds || []).includes(c.id)) {
+      (job.altIds ??= []).push(c.id);
+      alias.set(c.id, job.id);
+    }
+    if (!job.sources.includes(source.ats)) job.sources.push(source.ats);
+    job.terms = sortTerms([...job.terms, ...c.terms]);
+    job.duration ||= c.duration;
+    if (c.postedAt && (!job.postedAt || (c.postedPrecise && (!job.postedPrecise || c.postedAt < job.postedAt)))) {
+      job.postedAt = c.postedAt;
+      job.postedPrecise = c.postedPrecise;
+    }
+    job.lastSeenAt = now;
+    if (job.status === 'closed') Object.assign(job, { status: 'open', closedAt: null });
+  }
+
+  return {
+    get,
+    jobs: () => [...byId.values()],
+    descriptions,
+    created,
+
+    ingest(source, postings, { baseline = false } = {}) {
+      const touched = new Set();
+      // Companies often open several identical requisitions (same title, same cities); show them once.
+      const batch = new Map();
+      for (const c of postings) {
+        const dupKey = `${fingerprint(c.company, c.title)}|${c.locations.map((l) => l.toLowerCase()).sort().join(';')}`;
+        let job = get(c.id) || batch.get(dupKey) || find(c, source.id);
+        if (job) merge(job, c, source);
+        else job = create(c, source, baseline);
+        batch.set(dupKey, job);
+        if (c.description && !job.desc) this.setDescription(job.id, c.description);
+        (state.seen[job.id] ??= {})[source.id] = 0;
+        touched.add(job.id);
+      }
+      for (const [jobId, seenBy] of Object.entries(state.seen)) {
+        if (seenBy[source.id] === undefined || touched.has(jobId)) continue;
+        seenBy[source.id] += 1;
+        if (seenBy[source.id] >= prefs.closeAfterMisses) delete seenBy[source.id];
+      }
+    },
+
+    setDescription(id, text) {
+      const job = get(id);
+      if (!job || !text) return;
+      descriptions.set(job.id, truncate(text, prefs.maxDescriptionChars));
+      job.desc = true;
+      if (!job.terms.length) job.terms = detectTerms(job.title, text);
+      job.duration ||= detectDuration(text.slice(0, 3000));
+    },
+
+    markSuccess(source, { count, durationMs }) {
+      const prev = state.sources[source.id] || {};
+      state.sources[source.id] = {
+        ...prev,
+        initializedAt: prev.initializedAt || now,
+        lastAttemptAt: now,
+        lastSuccessAt: now,
+        lastError: null,
+        consecutiveFailures: 0,
+        throttledUntil: null,
+        count,
+        durationMs,
+      };
+    },
+
+    markFailure(source, error) {
+      const prev = state.sources[source.id] || {};
+      const throttled = error?.status === 429;
+      state.sources[source.id] = {
+        ...prev,
+        lastAttemptAt: now,
+        lastError: String(error?.message || error).slice(0, 300),
+        consecutiveFailures: (prev.consecutiveFailures || 0) + 1,
+        throttledUntil: throttled ? now + Math.max(error.retryAfterMs || 0, 30 * 60000) : null,
+      };
+    },
+
+    refreshDerived() {
+      for (const job of byId.values()) {
+        const company = companies.resolve(job.company);
+        Object.assign(job, { tier: company.tier, domain: company.domain, regions: classifyLocations(job.locations), spec: specialization(job.title) });
+        job.relevant = isRelevant(job, prefs);
+      }
+    },
+
+    finalize(activeSourceIds) {
+      this.refreshDerived();
+      const dropped = [];
+      for (const [jobId, seenBy] of Object.entries(state.seen)) {
+        if (!byId.has(jobId)) {
+          delete state.seen[jobId];
+          continue;
+        }
+        for (const sid of Object.keys(seenBy)) if (!activeSourceIds.has(sid)) delete seenBy[sid];
+      }
+      for (const job of [...byId.values()]) {
+        const seenBy = state.seen[job.id] || {};
+        if (job.status === 'open' && Object.keys(seenBy).length === 0) Object.assign(job, { status: 'closed', closedAt: now });
+        const expired =
+          (job.status === 'closed' && now - job.closedAt > prefs.keepClosedDays * DAY) ||
+          now - job.lastSeenAt > prefs.dropUnseenDays * DAY;
+        if (expired) {
+          byId.delete(job.id);
+          delete state.seen[job.id];
+          descriptions.delete(job.id);
+          dropped.push(job);
+        }
+      }
+      const jobs = [...byId.values()].sort((a, b) => b.firstSeenAt - a.firstSeenAt);
+      const kept = created.filter((j) => byId.has(j.id));
+      return { jobs, state, created: kept, notifiable: kept.filter((j) => !j.baseline && !quiet.has(j.id) && j.relevant), dropped };
+    },
+  };
+}

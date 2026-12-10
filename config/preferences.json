@@ -1,0 +1,13 @@
+{
+  "$comment": "Relevance rules. A posting is 'for you' if it is in a home region (any company), or in a relocation region at a company whose tier is listed in relocateTiers. Regions: gta, ontario, remote_ca, canada, us, remote_us, remote, unknown.",
+  "homeRegions": ["gta", "ontario", "remote_ca"],
+  "relocateRegions": ["canada", "us", "remote_us", "remote"],
+  "relocateTiers": ["top", "strong"],
+  "includePhD": false,
+  "closeAfterMisses": 2,
+  "keepClosedDays": 14,
+  "dropUnseenDays": 45,
+  "simplifyMaxAgeDays": 150,
+  "maxDescriptionChars": 14000,
+  "enrichPerRun": 60
+}

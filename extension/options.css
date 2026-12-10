@@ -1,0 +1,28 @@
+:root { --bg: #0a0a0a; --surface: #121212; --line: #222; --text: #f4f2ee; --text-2: #b4b1aa; --text-3: #7d7a74; --fresh: #3ddc84; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+main { max-width: 620px; margin: 0 auto; padding: 48px 24px 64px; }
+.wordmark { font-weight: 600; letter-spacing: -0.02em; color: var(--text-2); }
+.wordmark span { color: var(--fresh); }
+h1 { font: 400 40px/1.1 'Instrument Serif', Georgia, serif; margin: 18px 0 8px; }
+.lede { color: var(--text-3); margin: 0 0 28px; }
+section { padding: 18px 0; border-top: 1px solid var(--line); }
+label { display: block; font-weight: 500; margin-bottom: 8px; }
+label.inline { margin: 0; }
+input[type='url'], textarea { width: 100%; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; font: inherit; outline: none; resize: vertical; }
+input:focus, textarea:focus { border-color: #3a3a3a; }
+.hint { color: var(--text-3); font-size: 12.5px; margin: 8px 0 0; }
+.row { display: flex; justify-content: space-between; gap: 20px; align-items: center; }
+.switch { position: relative; width: 40px; height: 24px; flex: none; margin: 0; }
+.switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.switch span { position: absolute; inset: 0; border-radius: 999px; background: #202020; transition: background 0.2s; cursor: pointer; }
+.switch span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--text-2); transition: transform 0.2s, background 0.2s; }
+.switch input:checked + span { background: var(--fresh); }
+.switch input:checked + span::after { transform: translateX(16px); background: #fff; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 20px 0; border-top: 1px solid var(--line); }
+button { height: 38px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line); background: #181818; color: var(--text); font: 500 13px Inter, system-ui, sans-serif; cursor: pointer; }
+button:hover { background: #202020; }
+button.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+#status { color: var(--text-2); font-size: 12.5px; }
+.meta { color: var(--text-3); font-size: 12.5px; }
+.meta b { color: var(--text-2); font-weight: 500; }

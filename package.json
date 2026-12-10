@@ -1,0 +1,17 @@
+{
+  "name": "early-internship-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Personal software engineering internship tracker with early discovery and a ChatGPT cover letter companion extension.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "scan": "node scraper/index.mjs",
+    "scan:quick": "node scraper/index.mjs --no-notify --only greenhouse:stripe",
+    "verify": "node scraper/verify.mjs",
+    "dev": "node scripts/serve.mjs",
+    "test": "node --test \"scraper/test/*.test.mjs\""
+  }
+}

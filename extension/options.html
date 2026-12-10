@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="dark" />
+    <title>early. companion settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <div class="wordmark">early<span>.</span> companion</div>
+      <h1>Settings</h1>
+      <p class="lede">The "Generate cover letter" button opens your ChatGPT conversation and fills the composer with the job posting. You review and press Enter yourself. Nothing is sent automatically, and no API keys or OpenAI APIs are used.</p>
+
+      <section>
+        <label for="url">ChatGPT conversation URL</label>
+        <input id="url" type="url" placeholder="https://chatgpt.com/c/…" spellcheck="false" />
+        <p class="hint">The conversation that already has your resume and cover letter instructions. If it's open in any tab it gets focused; otherwise it opens.</p>
+      </section>
+
+      <section>
+        <label for="prefix">Prompt prefix</label>
+        <textarea id="prefix" rows="5"></textarea>
+        <p class="hint">Sent before the posting details (company, role, location, link, full description).</p>
+      </section>
+
+      <section class="row">
+        <div>
+          <label for="notify" class="inline">New-job notifications</label>
+          <p class="hint">Checks your tracker's data every few minutes and alerts you about new roles that match "For you" or companies you watch.</p>
+        </div>
+        <label class="switch"><input id="notify" type="checkbox" /><span></span></label>
+      </section>
+
+      <div class="actions">
+        <button id="save" class="primary">Save</button>
+        <button id="test">Test in ChatGPT</button>
+        <button id="poll">Check for new jobs now</button>
+        <span id="status" role="status"></span>
+      </div>
+
+      <section class="meta" id="meta"></section>
+    </main>
+    <script src="options.js" type="module"></script>
+  </body>
+</html>
