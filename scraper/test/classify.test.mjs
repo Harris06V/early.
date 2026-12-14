@@ -21,6 +21,9 @@ test('software role detection', () => {
   assert.ok(isSoftwareRole('Engineering Intern'));
   assert.ok(!isSoftwareRole('Mechanical Engineering Intern'));
   assert.ok(!isSoftwareRole('Marketing Intern'));
+  assert.ok(!isSoftwareRole('Non-Tech Intern'));
+  assert.ok(!isSoftwareRole('Global Investment Banking, Summer 2028 Analyst (Calgary - Energy & Infrastructure)'));
+  assert.ok(isSoftwareRole('Infrastructure Engineering Intern'));
   assert.ok(!isSoftwareRole('Product Design Intern'));
   assert.ok(!isSoftwareRole('Hardware Intern', 'Hardware'));
   assert.ok(isSoftwareRole('Intern, Platform', 'Software'));
@@ -39,6 +42,7 @@ test('term detection', () => {
   assert.deepEqual(detectTerms('Software Intern', 'This internship starts in May 2027 and runs 12 weeks.'), ['Summer 2027']);
   assert.deepEqual(detectTerms('Software Intern', 'Graduation date: Winter 2027 or later.'), []);
   assert.deepEqual(detectTerms('Software Engineer, Intern (Summer)', '', Date.UTC(2026, 11, 10)), ['Summer 2027']);
+  assert.deepEqual(detectTerms('2028 Global Markets Technical Summer Analyst Internship', '', Date.UTC(2026, 11, 10)), ['Summer 2028']);
   assert.deepEqual(detectTerms('Software Engineer Intern (2027)'), ['2027']);
 });
 

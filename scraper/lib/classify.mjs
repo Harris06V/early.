@@ -3,11 +3,17 @@ const NOT_INTERN = /\b(senior|sr\.?|staff|principal|manager|director|head of|vp|
 const PHD = /\b(ph\.?\s?d|doctoral|doctorate)\b/i;
 
 const STRONG_SOFTWARE = /\b(software|swe|sde|developer|programmer|back[- ]?end|front[- ]?end|full[- ]?stack|web|mobile|ios|android|machine learning|ml|ai|artificial intelligence|llm|nlp|deep learning|computer vision|data engineer(ing)?|data scien(ce|tist)|data platform|devops|dev ops|site reliability|sre|cloud|infrastructure|platform engineer(ing)?|security engineer(ing)?|application security|cyber ?security|computer science|research engineer|quant(itative)? (developer|dev|research(er)?|engineer)|compiler|kernel|embedded software|firmware|production engineer(ing)?|systems software|distributed systems|developer tools|api|robotics software|autonomy|perception|graphics|game (developer|programmer|engineer))\b/i;
-const NON_SOFTWARE = /\b(mechanical|electrical|civil|chemical|structural|manufacturing|process|industrial|hardware|rf|analog|asic|fpga|pcb|propulsion|aerospace|avionics|materials|mechatronics|quality|technician|supply chain|procurement|logistics|marketing|sales|finance|financial|accounting|accountant|audit|tax|legal|counsel|paralegal|hr|human resources|recruit(ing|er)?|talent|people (ops|partner)|designer|ux|ui\/ux|product design|product manag(er|ement)|program manag(er|ement)|project manag(er|ement)|business|operations|strategy|communications|content|editorial|journalism|social media|customer|support|facilities|construction|environmental|health|safety|clinical|nurse|pharma|biology|biolog|chemist|gtm|partnerships|policy|deployment strategist|analyst|investment banking|private equity|underwriting|actuar(y|ial)|trader|trading assistant|events|brand|creative|video|photograph|writer|copywriter|merchandis|retail|store|warehouse|driver)\b/i;
+const NON_SOFTWARE = /\b(mechanical|electrical|civil|chemical|structural|manufacturing|process|industrial|hardware|rf|analog|asic|fpga|pcb|propulsion|aerospace|avionics|materials|mechatronics|quality|technician|supply chain|procurement|logistics|marketing|sales|finance|financial|accounting|accountant|audit|tax|legal|counsel|paralegal|hr|human resources|recruit(ing|er)?|talent|people (ops|partner)|designer|ux|ui\/ux|product design|product manag(er|ement)|program manag(er|ement)|project manag(er|ement)|business|operations|strategy|communications|content|editorial|journalism|social media|customer|support|facilities|construction|environmental|health|safety|clinical|nurse|pharma|biology|biolog|chemist|gtm|partnerships|policy|deployment strategist|analyst|investment banking|equity research|private equity|underwriting|actuar(y|ial)|trader|trading assistant|events|brand|creative|video|photograph|writer|copywriter|merchandis|retail|store|warehouse|driver)\b/i;
+/** Finance roles whose titles contain software-ish words ("Energy & Infrastructure", "Non-Tech"). */
+const NEVER_SOFTWARE = /\b(non-?tech(nical)?|investment banking|equity research|sales (and|&) trading|m&a)(?=\W|$)/i;
 const WEAK_SOFTWARE = /\b(engineer|engineering|technology|technical|tech|it|systems?|data|research|computing|digital)\b/i;
 
 export function isInternship(title) {
   return INTERN.test(title) && !NOT_INTERN.test(title);
+}
+
+export function isSeniorTitle(title) {
+  return NOT_INTERN.test(title);
 }
 
 export function isPhD(title, degrees = []) {
@@ -19,6 +25,7 @@ export function isPhD(title, degrees = []) {
  * hint: optional upstream category (Simplify: "Software", "AI/ML/Data", "Quant", "Hardware", "Product").
  */
 export function isSoftwareRole(title, hint = '') {
+  if (NEVER_SOFTWARE.test(title)) return false;
   if (STRONG_SOFTWARE.test(title)) return true;
   if (NON_SOFTWARE.test(title)) return false;
   if (/^(software|ai\/ml\/data|software engineering|data science, ai & machine learning)$/i.test(hint)) return true;
@@ -86,10 +93,11 @@ export function detectTerms(title, description = '', now = Date.now()) {
     }
   }
   if (!terms.size && bareSeason) {
-    // "Intern (Summer)" means the next such season that hasn't started yet.
+    // "2028 Summer Analyst" names its year elsewhere; plain "Intern (Summer)" means the next such season that hasn't started yet.
     const season = bareSeason[1].toLowerCase() === 'autumn' ? 'Fall' : bareSeason[1][0].toUpperCase() + bareSeason[1].slice(1).toLowerCase();
     const date = new Date(now);
-    const year = date.getUTCFullYear() + (date.getUTCMonth() >= SEASON_START_MONTH[season] ? 1 : 0);
+    const titleYear = title.match(/\b(202[5-9]|2030)\b/)?.[1];
+    const year = titleYear ? Number(titleYear) : date.getUTCFullYear() + (date.getUTCMonth() >= SEASON_START_MONTH[season] ? 1 : 0);
     terms.add(`${season} ${year}`);
   }
   if (!terms.size) {
