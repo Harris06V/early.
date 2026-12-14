@@ -1,6 +1,6 @@
 # early.
 
-A personal internship tracker that finds software engineering internships in Canada and the US minutes after they're posted, plus a Chrome extension that turns any posting into a cover letter prompt in your own ChatGPT conversation.
+A personal internship tracker that finds software engineering internships in Canada and the US minutes after they're posted
 
 ## How it works
 
