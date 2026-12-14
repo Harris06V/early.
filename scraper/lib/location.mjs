@@ -28,7 +28,7 @@ const INTERNATIONAL = new RegExp(
     'sweden', 'stockholm', 'denmark', 'copenhagen', 'norway', 'oslo', 'finland', 'helsinki', 'greece', 'athens', 'turkey', 'istanbul', 'israel', 'tel aviv', 'haifa',
     'uae', 'dubai', 'abu dhabi', 'saudi', 'riyadh', 'egypt', 'cairo', 'nigeria', 'lagos', 'kenya', 'nairobi', 'south africa', 'johannesburg', 'cape town',
     'india', 'bangalore', 'bengaluru', 'hyderabad', 'pune', 'chennai', 'noida', 'gurgaon', 'gurugram', 'delhi', 'mumbai', 'kolkata', 'singapore', 'malaysia', 'kuala lumpur', 'penang',
-    'indonesia', 'jakarta', 'thailand', 'bangkok', 'philippines', 'manila', 'vietnam', 'hanoi', 'ho chi minh', 'japan', 'tokyo', 'osaka', 'china', 'beijing', 'shanghai', 'shenzhen',
+    'indonesia', 'jakarta', 'thailand', 'bangkok', 'philippines', 'manila', 'makati', 'taguig', 'cebu', 'vietnam', 'hanoi', 'ho chi minh', 'japan', 'tokyo', 'osaka', 'china', 'beijing', 'shanghai', 'shenzhen',
     'hangzhou', 'hong kong', 'taiwan', 'taipei', 'hsinchu', 'korea', 'seoul', 'australia', 'sydney', 'melbourne', 'new zealand', 'auckland', 'brazil', 'são paulo', 'sao paulo',
     'argentina', 'buenos aires', 'colombia', 'bogota', 'bogotá', 'chile', 'santiago', 'peru', 'lima', 'uruguay', 'montevideo', 'mexico', 'guadalajara', 'costa rica', 'emea', 'apac', 'latam', 'europe',
     'armenia', 'yerevan', 'azerbaijan', 'baku', 'kazakhstan', 'almaty', 'uzbekistan', 'tashkent', 'russia', 'moscow', 'belarus', 'minsk', 'moldova', 'pakistan', 'karachi', 'lahore', 'islamabad',
