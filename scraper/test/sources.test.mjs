@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isWantedTitle, studentFacets } from '../sources/workday.mjs';
 import { cleanLocation, parseJobPage, parseSearchPage } from '../sources/successfactors.mjs';
+import { parseCards } from '../sources/linkedin.mjs';
 
 test('workday: finds student facets, skips location facets and "Internal Audit"', () => {
   const facets = [
@@ -41,4 +42,21 @@ test('successfactors: parses search rows and job pages', () => {
   const page = parseJobPage('<meta itemprop="datePosted" content="Mon Dec 14 00:00:00 UTC 2026"><span class="jobdescription"><p>Build <b>things</b>.</p></span><p class="job-location">Toronto</p>');
   assert.equal(page.description, 'Build things.');
   assert.equal(page.postedAt, Date.UTC(2026, 11, 14));
+});
+
+test('linkedin: parses guest search cards', () => {
+  const html = `<li><div class="base-card" data-entity-urn="urn:li:jobPosting:4466147913">
+    <h3 class="base-search-card__title">
+      Software Engineer, Intern (Summer 2027) - TOR
+    </h3>
+    <h4 class="base-search-card__subtitle"><a class="hidden-nested-link" href="#">
+      Pratt &amp; Whitney
+    </a></h4>
+    <span class="job-search-card__location">
+      Toronto, Ontario, Canada
+    </span>
+    <time class="job-search-card__listdate" datetime="2026-12-11">3 days ago</time></div></li>`;
+  assert.deepEqual(parseCards(html), [
+    { jobId: '4466147913', title: 'Software Engineer, Intern (Summer 2027) - TOR', company: 'Pratt & Whitney', location: 'Toronto, Ontario, Canada', postedAt: Date.parse('2026-12-11T12:00:00Z') },
+  ]);
 });

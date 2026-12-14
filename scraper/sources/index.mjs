@@ -5,8 +5,12 @@ import { fetchWorkday, parseWorkdayUrl } from './workday.mjs';
 import { fetchSuccessFactors } from './successfactors.mjs';
 import { fetchAmazon } from './amazon.mjs';
 import { fetchSimplify } from './simplify.mjs';
+import { fetchLinkedIn } from './linkedin.mjs';
 
-/** lane: sources in the same lane run sequentially (Workday shares one per-IP rate limit). */
+/**
+ * lane: sources in the same lane run sequentially (Workday shares one per-IP rate limit).
+ * holdDays: the source only lists recent postings, so a job it stops listing isn't closed until it has been unseen this long.
+ */
 export const ADAPTERS = {
   greenhouse: { fetch: fetchGreenhouse, everyMinutes: 0, lane: null, label: 'Greenhouse' },
   lever: { fetch: fetchLever, everyMinutes: 0, lane: null, label: 'Lever' },
@@ -15,7 +19,10 @@ export const ADAPTERS = {
   successfactors: { fetch: fetchSuccessFactors, everyMinutes: 10, lane: null, label: 'SuccessFactors' },
   amazon: { fetch: fetchAmazon, everyMinutes: 10, lane: null, label: 'Amazon Jobs' },
   simplify: { fetch: fetchSimplify, everyMinutes: 0, lane: null, label: 'Simplify (community)' },
+  linkedin: { fetch: fetchLinkedIn, everyMinutes: 30, lane: null, label: 'LinkedIn', holdDays: 21 },
 };
+
+export const GLOBAL_SOURCES = ['simplify', 'linkedin'];
 
 export function sourceId(source) {
   switch (source.ats) {
@@ -27,6 +34,7 @@ export function sourceId(source) {
       return `successfactors:${new URL(source.url).hostname}`;
     case 'amazon':
     case 'simplify':
+    case 'linkedin':
       return source.ats;
     default:
       return `${source.ats}:${source.slug}`;
@@ -34,7 +42,7 @@ export function sourceId(source) {
 }
 
 export function buildSourceList(companySources) {
-  const list = [{ ats: 'simplify', company: null }, ...companySources];
+  const list = [...GLOBAL_SOURCES.map((ats) => ({ ats, company: null })), ...companySources];
   const seen = new Set();
   return list
     .filter((s) => {
