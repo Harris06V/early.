@@ -24,7 +24,16 @@ function parseRetryAfter(value) {
  * 429s are retried once (honouring Retry-After when short) and then surfaced so the
  * caller can back the whole source off instead of hammering it.
  */
-export async function fetchJson(url, { method = 'GET', body, headers = {}, timeoutMs = 25000, retries = 2, onResponse } = {}) {
+export function fetchJson(url, options = {}) {
+  return fetchWithRetry(url, { accept: 'application/json', ...options }, (res) => res.json());
+}
+
+/** Same retry semantics as fetchJson, for HTML/XML pages. */
+export function fetchText(url, options = {}) {
+  return fetchWithRetry(url, { accept: 'text/html,application/xhtml+xml', ...options }, (res) => res.text());
+}
+
+async function fetchWithRetry(url, { method = 'GET', body, headers = {}, accept, timeoutMs = 25000, retries = 2, onResponse }, read) {
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -33,14 +42,14 @@ export async function fetchJson(url, { method = 'GET', body, headers = {}, timeo
         body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
         headers: {
           'user-agent': USER_AGENT,
-          accept: 'application/json',
+          accept,
           ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
           ...headers,
         },
         signal: AbortSignal.timeout(timeoutMs),
       });
       onResponse?.(res);
-      if (res.ok) return await res.json();
+      if (res.ok) return await read(res);
 
       const retryAfterMs = parseRetryAfter(res.headers.get('retry-after'));
       const error = new HttpError(res.status, url, retryAfterMs);
