@@ -9,7 +9,8 @@ const DAY = 24 * HOUR;
 const STALE_MS = 72 * HOUR;
 const SENIOR = /\b(senior|sr\.?|staff|principal|manager|director|head of|new grad(uate)?)\b/i;
 
-export const sourceRank = (ats) => (ats === 'simplify' ? 1 : 3);
+const AGGREGATORS = new Set(['simplify', 'linkedin']);
+export const sourceRank = (ats) => (AGGREGATORS.has(ats) ? 1 : 3);
 
 export function isRelevant(job, prefs) {
   if (job.regions.some((r) => prefs.homeRegions.includes(r))) return true;
@@ -65,6 +66,8 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
   const quiet = new Set();
   state.sources ??= {};
   state.seen ??= {};
+  // sourceId -> jobId -> last time that source listed the job (only for sources with holdDays).
+  state.sightings ??= {};
 
   const index = (job) => {
     for (const a of job.altIds || []) alias.set(a, job.id);
@@ -150,6 +153,8 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
 
     ingest(source, postings, { baseline = false } = {}) {
       const touched = new Set();
+      const holdMs = (source.adapter?.holdDays || 0) * DAY;
+      const sightings = holdMs ? (state.sightings[source.id] ??= {}) : null;
       // Companies often open several identical requisitions (same title, same cities); show them once.
       const batch = new Map();
       for (const c of postings) {
@@ -160,12 +165,17 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
         batch.set(dupKey, job);
         if (c.description && !job.desc) this.setDescription(job.id, c.description);
         (state.seen[job.id] ??= {})[source.id] = 0;
+        if (sightings) sightings[job.id] = now;
         touched.add(job.id);
       }
       for (const [jobId, seenBy] of Object.entries(state.seen)) {
         if (seenBy[source.id] === undefined || touched.has(jobId)) continue;
+        if (sightings && now - (sightings[jobId] ?? 0) < holdMs) continue;
         seenBy[source.id] += 1;
-        if (seenBy[source.id] >= prefs.closeAfterMisses) delete seenBy[source.id];
+        if (seenBy[source.id] >= prefs.closeAfterMisses) {
+          delete seenBy[source.id];
+          if (sightings) delete sightings[jobId];
+        }
       }
     },
 
@@ -222,6 +232,13 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
           continue;
         }
         for (const sid of Object.keys(seenBy)) if (!activeSourceIds.has(sid)) delete seenBy[sid];
+      }
+      for (const [sid, bySource] of Object.entries(state.sightings)) {
+        if (!activeSourceIds.has(sid)) {
+          delete state.sightings[sid];
+          continue;
+        }
+        for (const jobId of Object.keys(bySource)) if (state.seen[jobId]?.[sid] === undefined) delete bySource[jobId];
       }
       for (const job of [...byId.values()]) {
         const seenBy = state.seen[job.id] || {};

@@ -83,6 +83,26 @@ test('closes only after consecutive misses from successful scans, reopens if it 
   assert.equal(run(4, [posting()]).status, 'open');
 });
 
+test('sources with holdDays keep unlisted jobs open until the hold expires', () => {
+  const linkedin = { id: 'linkedin', ats: 'linkedin', company: null, adapter: { holdDays: 21 } };
+  const li = normalizePosting({ id: 'li:1', company: 'X', title: 'Software Intern', url: 'https://www.linkedin.com/jobs/view/1/', locations: ['Toronto, ON'] }, linkedin, companies, prefs);
+  const state = {};
+  let jobs = [];
+  const run = (now, list) => {
+    const store = createStore({ jobs, state, prefs, companies, now });
+    store.ingest(linkedin, list);
+    jobs = store.finalize(new Set([linkedin.id])).jobs;
+    return jobs[0];
+  };
+  const DAY = 24 * HOUR;
+  assert.equal(run(DAY, [li]).status, 'open');
+  assert.equal(run(2 * DAY, []).status, 'open');
+  assert.equal(run(20 * DAY, []).status, 'open');
+  assert.equal(run(23 * DAY, []).status, 'open');
+  assert.equal(run(23 * DAY + 1, []).status, 'closed');
+  assert.deepEqual(state.sightings.linkedin, {});
+});
+
 test('baseline sources and stale re-lists do not count as new', () => {
   const now = 1e12;
   const store = createStore({ prefs, companies, now });
