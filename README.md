@@ -4,7 +4,7 @@ A personal internship tracker that finds software engineering internships in Can
 
 ## How it works
 
-- **Scanner** (`scraper/`): a GitHub Action runs every 5 minutes and polls ~100 company job boards directly (Greenhouse, Lever, Ashby, Workday, Amazon) plus the Simplify community feed. Postings are classified (internship, software, term, location), deduplicated across sources, timestamped, and published to the `data` branch.
+- **Scanner** (`scraper/`): a GitHub Action runs every 5 minutes and polls ~130 company job boards directly (Greenhouse, Lever, Ashby, Workday, SuccessFactors, Amazon) plus the Simplify community feed and LinkedIn's public job search. Postings are classified (internship, software, term, location), deduplicated across sources, timestamped, and published to the `data` branch.
 - **Site** (`web/`): a static page on GitHub Pages that reads that data. Filter by term, location, and focus; save roles; track applications. Personal data stays in your browser.
 - **Extension** (`extension/`): "Generate cover letter" focuses your ChatGPT conversation and fills the message box with the job posting. You review and send it yourself. It also sends desktop alerts for new roles.
 

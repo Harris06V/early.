@@ -77,8 +77,10 @@ export const SOURCE_LABELS = {
   lever: 'Lever',
   ashby: 'Ashby',
   workday: 'Workday',
+  successfactors: 'SuccessFactors',
   amazon: 'Amazon Jobs',
   simplify: 'Simplify',
+  linkedin: 'LinkedIn',
 };
 
 export function locationSummary(job, max = 2) {
