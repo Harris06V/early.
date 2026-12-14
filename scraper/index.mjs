@@ -37,7 +37,7 @@ function siteUrl() {
 function isDue(source, info, now) {
   if (args.force || !info) return true;
   if (info.throttledUntil && now < info.throttledUntil) return false;
-  const every = source.adapter.everyMinutes * 60000;
+  const every = (source.everyMinutes ?? source.adapter.everyMinutes) * 60000;
   // Failing sources retry with backoff (capped at 1h) so one dead board doesn't cost time every run.
   const backoff = info.consecutiveFailures ? Math.min(60, 5 * 2 ** (info.consecutiveFailures - 1)) * 60000 : 0;
   return now - (info.lastAttemptAt || 0) >= Math.max(every, backoff) - 30000;
