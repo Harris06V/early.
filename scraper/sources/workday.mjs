@@ -1,5 +1,5 @@
 import { fetchJson, sleep } from '../lib/http.mjs';
-import { isInternship, isSoftwareRole } from '../lib/classify.mjs';
+import { isInternship, isSeniorTitle, isSoftwareRole } from '../lib/classify.mjs';
 import { htmlToText } from '../lib/text.mjs';
 import { canonicalIdFromUrl } from '../lib/ids.mjs';
 
@@ -7,6 +7,36 @@ import { canonicalIdFromUrl } from '../lib/ids.mjs';
 const PACE_MS = 1200;
 const PAGE_SIZE = 20;
 const MAX_PAGES = 5;
+const MAX_FACET_PAGES = 10;
+
+/**
+ * Most tenants tag student roles with a facet value ("Student/Coop (Fixed Term)", "Campus",
+ * "Intern (Fixed Term)", ...). Keyword search is fuzzy ("intern" also matches "Internal Audit")
+ * and ranks real internships past the page cap on large boards, so the facet is the reliable path.
+ */
+const STUDENT_FACET = /\b(interns?|internships?|co-?ops?|students?|campus|early careers?|stagiaires?|stages?|[ée]tudiants?)\b/i;
+const NON_ROLE_FACET = /locat|country|city|state|region|province|distance|remote|time/i;
+/** Banks title student roles like "2027 Summer - Software Developer (4 Months)" without the word intern. */
+const TERM_HINT = /\b(summer|fall|autumn|winter|spring)\b|\b\d+\s*(?:-\s*\d+\s*)?months?\b/i;
+
+export function studentFacets(facets = []) {
+  const out = [];
+  for (const facet of facets) {
+    const values = facet.values || [];
+    if (values[0]?.facetParameter) {
+      out.push(...studentFacets(values));
+      continue;
+    }
+    if (NON_ROLE_FACET.test(facet.facetParameter)) continue;
+    for (const v of values) if (STUDENT_FACET.test(v.descriptor || '')) out.push({ param: facet.facetParameter, id: v.id, label: v.descriptor });
+  }
+  return out;
+}
+
+export function isWantedTitle(title, fromStudentFacet = false) {
+  if (!isSoftwareRole(title)) return false;
+  return isInternship(title) || (fromStudentFacet && TERM_HINT.test(title) && !isSeniorTitle(title));
+}
 
 export function parseWorkdayUrl(raw) {
   const url = new URL(raw);
@@ -100,20 +130,36 @@ export async function fetchWorkday(source, ctx) {
   const target = parseWorkdayUrl(source.url);
   const { host, tenant, site } = target;
   const found = new Map();
-
-  for (const searchText of source.queries || ['intern', 'co-op']) {
-    for (let page = 0; page < MAX_PAGES; page++) {
-      const data = await request(host, site, `/wday/cxs/${tenant}/${site}/jobs`, {
-        body: { appliedFacets: {}, limit: PAGE_SIZE, offset: page * PAGE_SIZE, searchText },
-      });
-      const postings = data.jobPostings || [];
-      for (const p of postings) {
-        if (p.externalPath && isInternship(p.title) && isSoftwareRole(p.title)) found.set(p.externalPath, p);
-      }
-      await sleep(PACE_MS);
-      if (postings.length < PAGE_SIZE || (page + 1) * PAGE_SIZE >= (data.total || 0)) break;
+  const search = (body) => request(host, site, `/wday/cxs/${tenant}/${site}/jobs`, { body: { limit: PAGE_SIZE, ...body } });
+  const collect = (postings, fromStudentFacet) => {
+    for (const p of postings) {
+      if (!p.externalPath || !isWantedTitle(p.title, fromStudentFacet)) continue;
+      const prev = found.get(p.externalPath);
+      found.set(p.externalPath, { ...p, student: fromStudentFacet || Boolean(prev?.student) });
     }
-  }
+  };
+
+  const overview = await search({ appliedFacets: {}, limit: 1, offset: 0, searchText: '' });
+  await sleep(PACE_MS);
+  const facets = studentFacets(overview.facets);
+  // Workday reports `total` on the first page only; later pages say 0.
+  const paginate = async (maxPages, body, fromStudentFacet) => {
+    let total = 0;
+    for (let page = 0; page < maxPages; page++) {
+      const data = await search({ ...body, offset: page * PAGE_SIZE });
+      const postings = data.jobPostings || [];
+      total = data.total || total;
+      collect(postings, fromStudentFacet);
+      await sleep(PACE_MS);
+      if (postings.length < PAGE_SIZE || (page + 1) * PAGE_SIZE >= total) break;
+    }
+  };
+
+  for (const facet of facets) await paginate(MAX_FACET_PAGES, { appliedFacets: { [facet.param]: [facet.id] }, searchText: '' }, true);
+
+  // Keyword search still catches untagged postings; with a facet available, only its top results are worth the requests.
+  const keywordPages = facets.length ? 1 : MAX_PAGES;
+  for (const searchText of source.queries || ['intern', 'co-op']) await paginate(keywordPages, { appliedFacets: {}, searchText }, false);
 
   let detailsBlocked = false;
   const out = [];
@@ -126,6 +172,7 @@ export async function fetchWorkday(source, ctx) {
       id,
       title: p.title,
       url,
+      internHint: p.student,
       locations: known?.locations?.length ? known.locations : [listed].filter(Boolean),
       postedAt: known?.postedAt ?? parsePostedOn(p.postedOn),
     };
