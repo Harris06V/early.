@@ -36,7 +36,7 @@ The browser encrypts the file with AES-256-GCM, using a fresh IV per write and a
 - Reload the unpacked extension after updating it, then refresh the tracker. Version 1.2 moves old Chrome Sync settings to extension-local storage and removes the synced copy. Other devices may need their conversation link and prompt set again. The extension keeps its settings separate from the website. Without the extension, cover letter preferences last until the page reloads.
 - The companion reads a posting tab only after you click its toolbar button or context menu. If it cannot identify a job description, select the desired text and use the selection menu. A tracker role without a description uses its public link. ChatGPT can access text placed in the composer, even before submission. The manual preview only uses the clipboard after **Copy prompt**.
 - Website and extension alerts hide role details by default. Enable previews separately in each settings screen if desired. Optional Discord and ntfy integrations send job details to their respective services. Keep topics and webhook URLs private.
-- The public feed contains job postings, matching rules and source health. GitHub can see requests for the site, feed and individual job descriptions. The site uses system fonts and local employer initials. Browser data remains accessible to someone using the same unlocked profile.
+- The public feed contains job postings, matching rules and source health. GitHub can see requests for the site, feed and individual job descriptions. The site uses system fonts and one local image containing company logos. Browser data remains accessible to someone using the same unlocked profile.
 - The extension is restricted to `https://harris06v.github.io/early./`. Forks need to update `extension/manifest.json`, `extension/bridge.js` and the trusted site and feed constants in `extension/privacy.js`. The website's optional custom data source must be a public folder on the same origin or `raw.githubusercontent.com`.
 
 ## Scan timing
@@ -54,6 +54,8 @@ Add a line to `config/companies.json`:
 ```
 
 Test it with `npm run verify -- greenhouse figma Figma`.
+
+To refresh the logo sheet, run `python scripts/make-logos.py` with Pillow and requests installed. It looks up the public registry's domains via Google and DuckDuckGo at build time. Commit `web/logos.css` and `web/logos.webp` together. Unlisted employers fall back to initials.
 
 ## Local development
 

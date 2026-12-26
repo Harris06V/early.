@@ -61,8 +61,8 @@ export function logo(company, domain, size = '') {
   const hue = hash(company) % 360;
   const letter = esc((company || '?').replace(/^[^a-z0-9]+/i, '')[0]?.toUpperCase() || '?');
   const style = `background:hsl(${hue} 22% 17%);color:hsl(${hue} 55% 78%)`;
-  // Avoid disclosing which employers appear in a private list to a favicon service.
-  return `<div class="logo ${size}" style="${style}" aria-hidden="true">${letter}</div>`;
+  // Initials stay underneath the local logo if the image is unavailable.
+  return `<div class="logo ${size}" data-domain="${esc(domain)}" data-company="${esc(company)}" style="${style}" aria-hidden="true">${letter}</div>`;
 }
 
 export const REGION_LABELS = {
