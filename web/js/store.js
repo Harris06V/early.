@@ -1,4 +1,4 @@
-// Personal state lives in localStorage only: nothing about your applications is published.
+import { entries, track, materialize, records, merge } from './vault.js';
 const KEY = 'early:v1';
 
 export const APPLICATION_STATUSES = [
@@ -34,10 +34,35 @@ function load() {
 
 const listeners = new Set();
 export const state = load();
+let previous = structuredClone(entries(state));
+
+export function onTabUpdate(fn) {
+  window.addEventListener('storage', event => {
+    if (event.key !== KEY || event.storageArea !== localStorage) return;
+    const latest = load();
+    const changed = JSON.stringify(records(latest)) !== JSON.stringify(records(state));
+    if (!changed) return;
+    Object.assign(state, { revisions: {} }, latest);
+    previous = structuredClone(entries(state));
+    fn();
+  });
+}
 
 export function save() {
+  previous = track(state, previous);
   localStorage.setItem(KEY, JSON.stringify(state));
   for (const fn of listeners) fn();
+}
+
+export function applyRecords(data) {
+  const current = records(state);
+  const combined = merge(current, data);
+  if (JSON.stringify(merge(current, {})) === JSON.stringify(combined)) return false;
+  const patch = materialize(combined);
+  localStorage.setItem(KEY, JSON.stringify({ ...state, ...patch }));
+  Object.assign(state, patch);
+  previous = structuredClone(entries(state));
+  return true;
 }
 
 export const onChange = (fn) => listeners.add(fn);
@@ -86,13 +111,14 @@ export function toggleWatch(company) {
 }
 
 export function exportData() {
-  return JSON.stringify({ exportedAt: new Date().toISOString(), ...state }, null, 2);
+  const { saved, applications, hidden, watch, filters } = state;
+  return JSON.stringify({ exportedAt: new Date().toISOString(), saved, applications, hidden, watch, filters }, null, 2);
 }
 
 export function importData(text) {
   const data = JSON.parse(text);
   if (typeof data !== 'object' || !data) throw new Error('Not a valid export file');
-  for (const key of ['saved', 'applications', 'hidden', 'watch', 'filters', 'settings']) {
+  for (const key of ['saved', 'applications', 'hidden', 'watch', 'filters']) {
     if (data[key] !== undefined) state[key] = Array.isArray(state[key]) ? [...data[key]] : { ...state[key], ...data[key] };
   }
   save();
@@ -100,6 +126,8 @@ export function importData(text) {
 
 export function resetData() {
   localStorage.removeItem(KEY);
+  delete state.revisions;
   Object.assign(state, defaults());
+  previous = {};
   save();
 }

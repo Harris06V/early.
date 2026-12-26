@@ -3,6 +3,7 @@ import { state, save, toggleSaved, setApplication, toggleHidden, toggleWatch, ex
 import { fetchJobs, loadDescription, repoInfo, dataBase } from './data.js';
 import { initBridge, generateCoverLetter, extensionInfo, onExtensionChange, syncToExtension, openChatGPT } from './coverletter.js';
 import { discoverHtml, savedHtml, applicationsHtml, companiesHtml, drawerHtml, isForYou, rowHtml } from './views.js';
+import { initSync, bindSync, syncControls, disconnect } from './sync.js';
 
 const POLL_MS = 120000;
 const PAGE = 60;
@@ -388,7 +389,6 @@ document.addEventListener('change', (event) => {
   }
 });
 
-let notesTimer;
 document.addEventListener('input', (event) => {
   const el = event.target;
   if (el.id === 'q') {
@@ -399,9 +399,8 @@ document.addEventListener('input', (event) => {
     ui.companyQuery = el.value;
     rerenderKeepingFocus();
   } else if (el.dataset.action === 'notes') {
-    clearTimeout(notesTimer);
     const job = findJob(ui.drawerId);
-    notesTimer = setTimeout(() => job && setApplication(job, { notes: el.value }), 400);
+    if (job) setApplication(job, { notes: el.value });
   }
 });
 
@@ -428,6 +427,7 @@ document.addEventListener('keydown', (event) => {
 
 $('#scrim').addEventListener('click', () => closeDrawer());
 $('#avatar').addEventListener('click', () => openSettings());
+$('#sync-badge').addEventListener('click', openSettings);
 $('#source-status').addEventListener('click', () => openSources());
 $('#bell').addEventListener('click', () => openWhatsNew());
 
@@ -519,7 +519,8 @@ function notificationHint() {
 function openSettings() {
   const s = state.settings;
   const ext = extensionInfo();
-  openSheet(`<h3>Settings</h3><p>Stored only in this browser.</p>
+  openSheet(`<h3>Settings</h3><p>Local by default. Sync is optional.</p>
+    ${syncControls()}
     <div class="sheet-section">
       <h4>Profile</h4>
       <div class="field"><label for="s-initials">Initials</label><input id="s-initials" maxlength="2" value="${esc(s.initials)}"></div>
@@ -539,11 +540,11 @@ function openSettings() {
     </div>
     <div class="sheet-section">
       <h4>Your data</h4>
-      <p class="hint">Saved roles, applications and notes live in localStorage. Export a backup or move them to another browser.</p>
+      <p class="hint">JSON exports are unencrypted and include notes. Keep them private. Settings and sync keys are excluded.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn sm" id="s-export">Export</button>
         <label class="btn sm" style="cursor:pointer">Import<input type="file" id="s-import" accept="application/json" hidden></label>
-        <button class="btn sm ghost" id="s-reset" style="color:var(--danger)">Reset everything</button>
+        <button class="btn sm ghost" id="s-reset" style="color:var(--danger)">Reset this browser</button>
       </div>
       <div class="field"><label for="s-data">Data source (advanced)</label><input id="s-data" placeholder="${esc(dataBase())}" value="${esc(s.dataUrl)}"></div>
     </div>
@@ -552,6 +553,7 @@ function openSettings() {
     </div>`);
 
   $('[data-sheet-close]').onclick = closeSheet;
+  bindSync();
   $('#s-ext-options')?.addEventListener('click', () => window.postMessage({ source: 'early-tracker', type: 'OPEN_OPTIONS' }, location.origin));
   $('#s-export').onclick = () => {
     const blob = new Blob([exportData()], { type: 'application/json' });
@@ -569,9 +571,11 @@ function openSettings() {
       toast(`Import failed: ${error.message}`);
     }
   };
-  $('#s-reset').onclick = () => {
-    if (!confirm('Delete all saved roles, applications, notes and settings in this browser?')) return;
+  $('#s-reset').onclick = async () => {
+    if (!confirm('Disconnect sync and delete local data in this browser? The encrypted file will stay intact.')) return;
+    try { await disconnect(); } catch { return toast('Could not disconnect. No data was reset.'); }
     resetData();
+    syncToExtension();
     closeSheet();
     render();
   };
@@ -654,6 +658,14 @@ onExtensionChange(() => {
   const initialHash = decodeURIComponent(location.hash.slice(2));
   if (['saved', 'applications', 'companies'].includes(initialHash)) ui.tab = initialHash;
   initBridge();
+  initSync(() => {
+    syncToExtension();
+    const active = document.activeElement;
+    if (active?.dataset.action === 'notes') {
+      active.addEventListener('blur', () => render({ keepScroll: true }), { once: true });
+    } else if (active?.id === 'q' || active?.id === 'cq') rerenderKeepingFocus();
+    else render({ keepScroll: true });
+  });
   render();
   await refresh({ initial: true });
   if (initialHash.startsWith('job/') && ui.data) openDrawer(initialHash.slice(4), { push: false });

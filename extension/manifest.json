@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "early. companion",
   "short_name": "early.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "One-click cover letters in your own ChatGPT conversation, plus instant alerts for new internships from your early. tracker.",
   "minimum_chrome_version": "116",
   "permissions": ["tabs", "scripting", "storage", "alarms", "notifications", "contextMenus", "activeTab", "clipboardWrite"],
@@ -10,7 +10,7 @@
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [
     {
-      "matches": ["https://*.github.io/*", "http://localhost/*", "http://127.0.0.1/*"],
+      "matches": ["https://harris06v.github.io/early./*"],
       "js": ["bridge.js"],
       "run_at": "document_idle"
     }

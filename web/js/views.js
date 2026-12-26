@@ -1,4 +1,4 @@
-import { esc, logo, ageLabel, locationSummary, formatDate, timeAgo, icons, REGION_LABELS, SOURCE_LABELS } from './format.js';
+import { esc, logo, ageLabel, locationSummary, formatDate, timeAgo, icons, REGION_LABELS, SOURCE_LABELS, publicLink } from './format.js';
 import { state, APPLICATION_STATUSES } from './store.js';
 
 const DAY = 86400000;
@@ -72,8 +72,8 @@ export function rowHtml(job, { lastVisit = 0, now = Date.now(), side } = {}) {
     <div class="row-side">
       ${side ?? `<span class="age ${age.cls}" data-age="${esc(job.id)}" title="${job.baseline ? 'Posted before tracking began' : `Discovered ${new Date(job.discoveredAt ?? job.firstSeenAt).toLocaleString()}`}">${esc(age.text)}</span>`}
       <div class="row-actions">
-        ${job.url ? `<button class="mini-btn hover-only" data-action="cover" title="Generate cover letter">${icons.sparkle}</button>
-        <a class="mini-btn hover-only" data-action="apply" href="${esc(job.url)}" target="_blank" rel="noopener" title="Open application">${icons.external}</a>` : ''}
+        ${publicLink(job.url) ? `<button class="mini-btn hover-only" data-action="cover" title="Generate cover letter">${icons.sparkle}</button>
+        <a class="mini-btn hover-only" data-action="apply" href="${esc(publicLink(job.url))}" target="_blank" rel="noopener" title="Open application">${icons.external}</a>` : ''}
         <button class="mini-btn${saved ? ' on' : ''}" data-action="save" title="${saved ? 'Saved' : 'Save'}" aria-pressed="${saved}">${icons.bookmark}</button>
       </div>
     </div>
@@ -280,7 +280,7 @@ export function drawerHtml(job, { description, loadingDescription, extension, no
     <h2>${esc(job.title)}</h2>
     <div class="facts">${facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>
     <div class="actions">
-      <a class="btn primary" data-action="apply" href="${esc(job.url)}" target="_blank" rel="noopener">Apply ${icons.external}</a>
+      ${publicLink(job.url) ? `<a class="btn primary" data-action="apply" href="${esc(publicLink(job.url))}" target="_blank" rel="noopener">Apply ${icons.external}</a>` : ''}
       <button class="btn" data-action="cover">${icons.sparkle} Generate cover letter</button>
       <button class="btn ghost${saved ? ' on' : ''}" data-action="save">${saved ? 'Saved' : 'Save'}</button>
     </div>

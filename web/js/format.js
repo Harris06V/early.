@@ -5,6 +5,13 @@ const DAY = 24 * HOUR;
 export const esc = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+export function publicLink(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : '';
+  } catch { return ''; }
+}
+
 export function timeAgo(ts, now = Date.now()) {
   if (!ts) return '—';
   const diff = Math.max(0, now - ts);
@@ -54,10 +61,8 @@ export function logo(company, domain, size = '') {
   const hue = hash(company) % 360;
   const letter = esc((company || '?').replace(/^[^a-z0-9]+/i, '')[0]?.toUpperCase() || '?');
   const style = `background:hsl(${hue} 22% 17%);color:hsl(${hue} 55% 78%)`;
-  const img = domain
-    ? `<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128" alt="" loading="lazy" onerror="this.remove()">`
-    : '';
-  return `<div class="logo ${size}" style="${style}" aria-hidden="true">${letter}${img ? `<span style="position:absolute;inset:0">${img}</span>` : ''}</div>`;
+  // Avoid disclosing which employers appear in a private list to a favicon service.
+  return `<div class="logo ${size}" style="${style}" aria-hidden="true">${letter}</div>`;
 }
 
 export const REGION_LABELS = {
