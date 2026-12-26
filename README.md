@@ -4,7 +4,7 @@ A personal software engineering internship tracker for Canada and the US, with a
 
 ## How it works
 
-- **Scanner** (`scraper/`): polls company job boards directly (Greenhouse, Lever, Ashby, Workday, SuccessFactors, Amazon, Eightfold, Recruitee and SmartRecruiters) plus the Simplify community feed and LinkedIn's public job search. Postings are classified, deduplicated, timestamped and published to the `data` branch.
+- **Scanner** (`scraper/`): polls company job boards directly (Greenhouse, Lever, Ashby, Workday, SuccessFactors, Amazon, Google Canada, Apple Canada, Eightfold, Recruitee and SmartRecruiters) plus the Simplify community feed and LinkedIn's public job search. Postings are classified, deduplicated, timestamped and published to the `data` branch.
 - **Site** (`web/`): a static page on GitHub Pages that reads that data. Filter by term, location, and focus; save roles; track applications. Personal data stays in your browser.
 - **Extension** (`extension/`): "Generate cover letter" focuses your ChatGPT conversation and fills the message box with the job posting. You review and send it yourself. It also sends desktop alerts for new roles.
 

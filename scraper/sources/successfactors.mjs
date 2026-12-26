@@ -77,7 +77,9 @@ export function parseJobPage(html) {
   }
   const posted = html.match(/itemprop="datePosted" content="([^"]+)"/)?.[1]
     || html.match(/Posting Start Date:\s*<\/span>\s*<span[^>]*>([^<]+)/i)?.[1];
-  return { description, postedAt: parseDate(posted, html) };
+  const locations = [...html.matchAll(/itemprop="addressLocality" content="([^"]+)"><meta itemprop="addressRegion" content="([^"]+)"><meta itemprop="addressCountry" content="([^"]+)"/g)]
+    .map(([, city, state, country]) => cleanLocation(`${city}, ${state}, ${country}`));
+  return { description, postedAt: parseDate(posted, html), locations };
 }
 
 export async function fetchSuccessFactors(source, ctx) {
@@ -92,7 +94,9 @@ export async function fetchSuccessFactors(source, ctx) {
     let offset = 0;
     const seen = new Set();
     for (let page = 0; page < (source.maxPages ?? MAX_PAGES); page++) {
-      const html = await fetchText(`${origin}/search/?q=${encodeURIComponent(q)}&sortColumn=referencedate&sortDirection=desc&startrow=${offset}`);
+      const params = new URLSearchParams({ q, sortColumn: 'referencedate', sortDirection: 'desc', startrow: offset });
+      if (source.location) params.set('locationsearch', source.location);
+      const html = await fetchText(`${origin}/search/?${params}`);
       if (html.includes('xweb/rmk-jobs-search')) {
         await sleep(PACE_MS);
         collect(sitemapJobs(await fetchText(`${origin}/sitemap.xml`), origin));
@@ -115,13 +119,15 @@ export async function fetchSuccessFactors(source, ctx) {
     const known = ctx.known(id);
     const text = htmlToText(r.description);
     const offices = text.match(/All Available Locations:[ \t]*([^\r\n]+)/i)?.[1];
-    const locations = offices ? offices.split(';').map((s) => s.trim()).filter(Boolean) : [r.location].filter(Boolean);
+    const locations = offices ? offices.split(';').map((s) => s.trim()).filter(Boolean)
+      : known?.primary === 'successfactors' && known.locations?.length ? known.locations : [r.location].filter(Boolean);
     const posting = { id, title: r.title, url: r.url, locations, postedAt: r.date ?? (known?.primary === 'successfactors' ? known.postedAt : null) };
     const needsDescription = !ctx.hasDescription(id);
     if (needsDescription) posting.description = text || undefined;
     if ((needsDescription && !posting.description) || !posting.postedAt) {
       try {
         const detail = parseJobPage(await fetchText(r.url, { retries: 1 }));
+        if (detail.locations.length) posting.locations = detail.locations;
         posting.description ||= detail.description || undefined;
         posting.postedAt = detail.postedAt ?? posting.postedAt;
       } catch (error) {

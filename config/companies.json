@@ -1,9 +1,9 @@
 {
   "$comment": "One entry per company. tier: top | strong | (omit). Tiers decide whether you'd relocate (see preferences.json). Sources: greenhouse, lever, ashby, smartrecruiters, eightfold and recruitee use {slug}; workday and successfactors use {url}; amazon {}. Test with: npm run verify -- greenhouse stripe",
   "companies": {
-    "Google": { "tier": "top", "domain": "google.com", "aliases": ["Alphabet", "Google LLC", "YouTube"] },
+    "Google": { "tier": "top", "domain": "google.com", "aliases": ["Alphabet", "Google LLC", "YouTube"], "sources": [{ "ats": "google" }] },
     "Meta": { "tier": "top", "domain": "meta.com", "aliases": ["Facebook", "Meta Platforms", "Instagram", "WhatsApp"] },
-    "Apple": { "tier": "top", "domain": "apple.com" },
+    "Apple": { "tier": "top", "domain": "apple.com", "sources": [{ "ats": "apple" }] },
     "Amazon": { "tier": "top", "domain": "amazon.com", "aliases": ["Amazon Web Services", "AWS", "Amazon.com", "Amazon Development Centre Canada", "Amazon.com Services"], "sources": [{ "ats": "amazon" }] },
     "Twitch": { "tier": "strong", "domain": "twitch.tv", "aliases": ["Twitch Interactive"] },
     "Microsoft": { "tier": "top", "domain": "microsoft.com", "aliases": ["Microsoft Corporation", "LinkedIn", "GitHub"], "sources": [{ "ats": "eightfold", "slug": "microsoft" }] },
@@ -154,7 +154,8 @@
     "EQ Bank": { "domain": "eqbank.ca", "aliases": ["Equitable Bank", "Equitable Group"], "sources": [{ "ats": "lever", "slug": "eqbank" }] },
     "Manulife": { "domain": "manulife.com", "aliases": ["John Hancock", "Manulife Investment Management"], "sources": [{ "ats": "workday", "url": "https://manulife.wd3.myworkdayjobs.com/MFCJH_Jobs" }] },
     "Sun Life": { "domain": "sunlife.com", "aliases": ["Sun Life Financial", "Sun Life Canada", "Sun Life Global Solutions"], "sources": [{ "ats": "workday", "url": "https://sunlife.wd3.myworkdayjobs.com/Experienced-Jobs" }, { "ats": "workday", "url": "https://sunlife.wd3.myworkdayjobs.com/Campus" }] },
-    "Canada Life": { "domain": "canadalife.com", "aliases": ["The Canada Life Assurance Company", "Great-West Lifeco", "Great-West Life"] },
+    "Canada Life": { "domain": "canadalife.com", "aliases": ["The Canada Life Assurance Company", "Great-West Lifeco", "Great-West Life"], "sources": [{ "ats": "successfactors", "url": "https://jobs.canadalife.com" }] },
+    "EY": { "domain": "ey.com", "aliases": ["Ernst & Young"], "sources": [{ "ats": "successfactors", "url": "https://careers.ey.com", "queries": [""], "location": "Toronto" }] },
     "Intact": { "domain": "intactfc.com", "aliases": ["Intact Financial Corporation", "Intact Financial", "Intact Insurance", "Intact Insurance Specialty Solutions", "belairdirect"], "sources": [{ "ats": "workday", "url": "https://intactfc.wd3.myworkdayjobs.com/intactfc" }] },
     "iA Financial Group": { "domain": "ia.ca", "aliases": ["iA", "Industrial Alliance", "iA Groupe financier"], "sources": [{ "ats": "workday", "url": "https://ia.wd3.myworkdayjobs.com/Professional" }] },
     "Definity": { "domain": "definityfinancial.com", "aliases": ["Definity Financial", "Definity Financial Corporation", "Economical Insurance"] },

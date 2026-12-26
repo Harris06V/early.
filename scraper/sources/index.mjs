@@ -9,12 +9,15 @@ import { fetchLinkedIn } from './linkedin.mjs';
 import { fetchEightfold } from './eightfold.mjs';
 import { fetchRecruitee } from './recruitee.mjs';
 import { fetchSmartRecruiters } from './smartrecruiters.mjs';
+import { fetchApple, fetchGoogle } from './canada.mjs';
 
 /**
  * lane: sources in the same lane run sequentially (Workday shares one per-IP rate limit).
  * holdDays: the source only lists recent postings, so a job it stops listing isn't closed until it has been unseen this long.
  */
 export const ADAPTERS = {
+  apple: { fetch: fetchApple, everyMinutes: 15, lane: null, label: 'Apple Jobs Canada' },
+  google: { fetch: fetchGoogle, everyMinutes: 15, lane: null, label: 'Google Careers Canada' },
   smartrecruiters: { fetch: fetchSmartRecruiters, everyMinutes: 15, lane: 'smartrecruiters', label: 'SmartRecruiters' },
   eightfold: { fetch: fetchEightfold, everyMinutes: 15, lane: null, label: 'Eightfold' },
   recruitee: { fetch: fetchRecruitee, everyMinutes: 15, lane: null, label: 'Recruitee' },
@@ -38,6 +41,8 @@ export function sourceId(source) {
     }
     case 'successfactors':
       return `successfactors:${new URL(source.url).hostname}`;
+    case 'apple':
+    case 'google':
     case 'amazon':
     case 'simplify':
     case 'linkedin':

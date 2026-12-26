@@ -82,6 +82,8 @@ export const SOURCE_LABELS = {
   recruitee: 'Recruitee',
   smartrecruiters: 'SmartRecruiters',
   amazon: 'Amazon Jobs',
+  google: 'Google Careers Canada',
+  apple: 'Apple Jobs Canada',
   simplify: 'Simplify',
   linkedin: 'LinkedIn',
 };

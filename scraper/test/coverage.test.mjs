@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchEightfold } from '../sources/eightfold.mjs';
+import { fetchApple, fetchGoogle } from '../sources/canada.mjs';
 import { fetchRecruitee } from '../sources/recruitee.mjs';
 import { fetchSuccessFactors } from '../sources/successfactors.mjs';
 import { notify } from '../lib/notify.mjs';
@@ -31,6 +32,31 @@ test('Eightfold pages by returned count and deduplicates keyword results', async
   });
   const jobs = await fetchEightfold({ slug: 'microsoft' });
   assert.deepEqual(jobs.map(j => j.id), ['ef:apply.careers.microsoft.com:1', 'ef:apply.careers.microsoft.com:2']);
+});
+
+test('Google Canada keeps all offices on computer science student roles', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(`Showing 1 to 1 of 1 rows
+    <h3>Student Researcher, BS/MS</h3><span class="r0wTof ">Waterloo, ON</span><span class="r0wTof x">; Toronto, ON</span>
+    <h4>Minimum qualifications</h4><ul><li>Computer Science</li></ul><a href="jobs/results/123-research?location=Canada">Learn more</a>`));
+  const [j] = await fetchGoogle();
+  assert.equal(j.hint, 'Software');
+  assert.deepEqual(j.locations, ['Waterloo, ON', 'Toronto, ON']);
+  assert.equal(j.id, 'google:123');
+});
+
+test('Apple Canada reads the embedded search results and rejects changed markup', async t => {
+  const search = { totalRecords: 1, searchResults: [{
+    reqId: '123-4', transformedPostingTitle: 'software-intern', postingTitle: 'Software Intern',
+    locations: [{ name: 'Toronto', countryName: 'Canada' }], postDateInGMT: '2026-12-10T19:45:00Z',
+  }] };
+  const data = JSON.stringify(JSON.stringify({ loaderData: { search } }));
+  let html = `<script>window.__staticRouterHydrationData = JSON.parse(${data});</script>`;
+  t.mock.method(globalThis, 'fetch', async () => new Response(html));
+  const [j] = await fetchApple();
+  assert.equal(j.url, 'https://jobs.apple.com/en-ca/details/123-4/software-intern');
+  assert.deepEqual(j.locations, ['Toronto, Canada']);
+  html = '<html></html>';
+  await assert.rejects(fetchApple(), /Invalid Apple/);
 });
 
 test('Recruitee includes secondary offices and employer publication time', async t => {
