@@ -1,10 +1,10 @@
 # early.
 
-A personal internship tracker that finds software engineering internships in Canada and the US minutes after they're posted
+A personal software engineering internship tracker for Canada and the US, with a focus on the Greater Toronto Area.
 
 ## How it works
 
-- **Scanner** (`scraper/`): a GitHub Action runs every 5 minutes and polls ~130 company job boards directly (Greenhouse, Lever, Ashby, Workday, SuccessFactors, Amazon) plus the Simplify community feed and LinkedIn's public job search. Postings are classified (internship, software, term, location), deduplicated across sources, timestamped, and published to the `data` branch.
+- **Scanner** (`scraper/`): polls company job boards directly (Greenhouse, Lever, Ashby, Workday, SuccessFactors, Amazon, Eightfold, Recruitee and SmartRecruiters) plus the Simplify community feed and LinkedIn's public job search. Postings are classified, deduplicated, timestamped and published to the `data` branch.
 - **Site** (`web/`): a static page on GitHub Pages that reads that data. Filter by term, location, and focus; save roles; track applications. Personal data stays in your browser.
 - **Extension** (`extension/`): "Generate cover letter" focuses your ChatGPT conversation and fills the message box with the job posting. You review and send it yourself. It also sends desktop alerts for new roles.
 
@@ -17,7 +17,13 @@ A personal internship tracker that finds software engineering internships in Can
 3. Actions → **Scan** → Run workflow, then **Deploy site**.
 4. Load `extension/` at `chrome://extensions` (Developer mode → Load unpacked) and paste your ChatGPT conversation URL in its settings.
 
-Optional phone alerts: add an `NTFY_TOPIC` repository secret and subscribe to that topic in the [ntfy](https://ntfy.sh) app.
+Open the tracker once after loading or reloading the extension. It checks for updates every three minutes while Chrome is running. Optional phone alerts: add a random, private `NTFY_TOPIC` repository secret and subscribe to that topic in the [ntfy](https://ntfy.sh) app. Discord alerts use `DISCORD_WEBHOOK_URL`.
+
+## Scan timing
+
+GitHub Actions requests scans at :13 and :43 UTC each hour. GitHub may delay or skip scheduled runs. For independent scheduling, use a trusted timer to call `gh workflow run scan.yml --ref main` in the repo when no scan is running and the last successful scan started over 26 minutes ago. A local timer only works while its host and scheduler are running. Keep GitHub credentials out of the website and extension.
+
+The target is delivery within an hour. Employer indexing lag, source throttling, search limits, scan time and notification settings affect delivery. Each source's initial import avoids bulk push notifications. The scan log warns about boards with no success in the past hour. Workday requests run sequentially; on slow runs the scanner defers remaining boards after 16 minutes and prioritizes them next time. Check the site's source status for individual failures.
 
 ## Adding a company
 

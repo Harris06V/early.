@@ -1,4 +1,7 @@
-const INTERN = /\b(intern|interns|internship|internships|co-?op|coop|work[- ]term|student|apprentice(ship)?|placement)\b/i;
+const INTERN = /\b(interns?|internships?|co[-\u2010-\u2015\s]?ops?|work[- ]term|students?|apprentice(ship)?|placement|pey(?:[- ]?co[- ]?op)?|professional experience year|stagiaires?)\b/i;
+// Banks sometimes use "Summer Analyst" as the only internship marker.
+const TECH_ANALYST = /\b(?:software (?:engineering|development)|technology|technical|application development)\b/i;
+const SUMMER_ANALYST = /\bsummer(?: 20\d{2})? analyst\b/i;
 const NOT_INTERN = /\b(senior|sr\.?|staff|principal|manager|director|head of|vp|vice president|new grad(uate)?|full[- ]time employee|postdoc(toral)?)\b/i;
 const PHD = /\b(ph\.?\s?d|doctoral|doctorate)\b/i;
 
@@ -9,7 +12,7 @@ const NEVER_SOFTWARE = /\b(non-?tech(nical)?|investment banking|equity research|
 const WEAK_SOFTWARE = /\b(engineer|engineering|technology|technical|tech|it|systems?|data|research|computing|digital)\b/i;
 
 export function isInternship(title) {
-  return INTERN.test(title) && !NOT_INTERN.test(title);
+  return !NOT_INTERN.test(title) && (INTERN.test(title) || (SUMMER_ANALYST.test(title) && TECH_ANALYST.test(title)));
 }
 
 export function isSeniorTitle(title) {
@@ -25,8 +28,12 @@ export function isPhD(title, degrees = []) {
  * hint: optional upstream category (Simplify: "Software", "AI/ML/Data", "Quant", "Hardware", "Product").
  */
 export function isSoftwareRole(title, hint = '') {
+  if (/\b(human capital|infrastructure (?:&|and) project finance)\b/i.test(title)) return false;
   if (NEVER_SOFTWARE.test(title)) return false;
+  if (/\b(business development|product management|technical writer|software sales|sales engineer(?:ing)?|web design|ux design|ai marketing)\b/i.test(title)) return false;
   if (STRONG_SOFTWARE.test(title)) return true;
+  if (/\b(sdet|test automation|automated testing|qa automation|application development|d[eé]veloppement logiciel)\b/i.test(title)) return true;
+  if (SUMMER_ANALYST.test(title) && TECH_ANALYST.test(title) && !NON_SOFTWARE.test(title.replace(SUMMER_ANALYST, ''))) return true;
   if (NON_SOFTWARE.test(title)) return false;
   if (/^(software|ai\/ml\/data|software engineering|data science, ai & machine learning)$/i.test(hint)) return true;
   if (/^(hardware|product|product management)$/i.test(hint)) return false;

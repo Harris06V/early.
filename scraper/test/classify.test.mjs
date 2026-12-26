@@ -14,6 +14,24 @@ test('internship detection', () => {
   }
 });
 
+test('Canadian student and bank software titles pass both scraper filters', () => {
+  for (const title of [
+    'Software Developer Co Op', 'Software Engineering Co‑op', 'SDET Co–Op',
+    'Test Automation Developer, PEY', 'QA Automation PEY Co-op',
+    '2027 Technology Summer Analyst', 'Application Development Summer 2027 Analyst',
+    'Stagiaire en développement logiciel', 'Software Engineering Students',
+  ]) {
+    assert.ok(isInternship(title), title);
+    assert.ok(isSoftwareRole(title), title);
+  }
+  for (const title of ['Senior Software Engineer Co Op', 'Finance Summer Analyst', 'Software Developer (4 months)', 'Technology Analyst']) {
+    assert.equal(isInternship(title), false, title);
+  }
+  for (const title of ['Technology Risk Management, Business Summer Analyst', 'Software Sales Intern', 'AI Product Management Intern', 'Cloud Sales Engineer Co-op', 'Web Design Intern']) {
+    assert.equal(isSoftwareRole(title), false, title);
+  }
+});
+
 test('software role detection', () => {
   assert.ok(isSoftwareRole('Software Engineer Intern'));
   assert.ok(isSoftwareRole('Machine Learning Intern'));
@@ -50,7 +68,25 @@ test('location regions', () => {
   const cases = {
     'Toronto, ON, Canada': 'gta',
     'Toronto': 'gta',
+    'Toronto, CA': 'gta',
     'Mississauga, Ontario': 'gta',
+    'Aurora,Ontario': 'gta',
+    'CA_ON_North_York': 'gta',
+    'East York, ON': 'gta',
+    'Halton Hills, Ontario': 'gta',
+    'Bowmanville, ON': 'gta',
+    'York Region, Canada': 'gta',
+    'Vancouver, WA / Toronto, ON': 'gta',
+    'Burlington, MA / Toronto, ON': 'gta',
+    'Hamilton, ON': 'ontario',
+    'Hamilton, OH': 'us',
+    'Burlington, MA': 'us',
+    'Burlington, Vermont': 'us',
+    'Milton Keynes, UK': 'intl',
+    'Concord, CA': 'us',
+    'Woodbridge, New Jersey': 'us',
+    'Scarborough, UK': 'intl',
+    'Aurora, CO': 'us',
     'Waterloo, ON': 'ontario',
     'Ottawa, Ontario, Canada': 'ontario',
     'Waterloo, IA': 'us',

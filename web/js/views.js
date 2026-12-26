@@ -43,7 +43,7 @@ export function filterJobs(jobs, query, now = Date.now()) {
   });
 
   // Postings that predate tracking sort by their publish date (unknown → last), never as "just found".
-  const discovered = (j) => (j.baseline ? j.postedAt || 0 : j.firstSeenAt);
+  const discovered = (j) => (j.baseline ? j.postedAt || 0 : j.discoveredAt ?? j.firstSeenAt);
   const by = {
     discovered: (a, b) => discovered(b) - discovered(a),
     posted: (a, b) => (b.postedAt || b.firstSeenAt) - (a.postedAt || a.firstSeenAt),
@@ -57,7 +57,7 @@ export function rowHtml(job, { lastVisit = 0, now = Date.now(), side } = {}) {
   const app = state.applications[job.id];
   const saved = Boolean(state.saved[job.id]);
   const closed = job.status === 'closed';
-  const isNew = !job.baseline && job.firstSeenAt > lastVisit && lastVisit > 0;
+  const isNew = !job.baseline && (job.discoveredAt ?? job.firstSeenAt) > lastVisit && lastVisit > 0;
   const status = app ? APPLICATION_STATUSES.find(([id]) => id === app.status)?.[1] : null;
   const sub = [job.terms?.length ? esc(job.terms.join(', ')) : null, job.spec ? `<span${job.terms?.length ? ' class="dot"' : ''}>${esc(job.spec)}</span>` : null]
     .filter(Boolean)
@@ -70,7 +70,7 @@ export function rowHtml(job, { lastVisit = 0, now = Date.now(), side } = {}) {
       <div class="row-sub">${sub}${job.tier === 'top' ? ' <span class="badge top">Top tier</span>' : ''}${job.coop ? ' <span class="badge">Co-op</span>' : ''}</div>
     </div>
     <div class="row-side">
-      ${side ?? `<span class="age ${age.cls}" data-age="${esc(job.id)}" title="${job.baseline ? 'Posted before tracking began' : `Discovered ${new Date(job.firstSeenAt).toLocaleString()}`}">${esc(age.text)}</span>`}
+      ${side ?? `<span class="age ${age.cls}" data-age="${esc(job.id)}" title="${job.baseline ? 'Posted before tracking began' : `Discovered ${new Date(job.discoveredAt ?? job.firstSeenAt).toLocaleString()}`}">${esc(age.text)}</span>`}
       <div class="row-actions">
         ${job.url ? `<button class="mini-btn hover-only" data-action="cover" title="Generate cover letter">${icons.sparkle}</button>
         <a class="mini-btn hover-only" data-action="apply" href="${esc(job.url)}" target="_blank" rel="noopener" title="Open application">${icons.external}</a>` : ''}
@@ -90,7 +90,7 @@ export function discoverHtml(ctx) {
   const open = jobs.filter((j) => j.status === 'open' && !state.hidden[j.id]);
   const forYou = open.filter(isForYou);
   const fresh = (j) => !j.baseline;
-  const newSince = lastVisit ? forYou.filter((j) => fresh(j) && j.firstSeenAt > lastVisit).length : 0;
+  const newSince = lastVisit ? forYou.filter((j) => fresh(j) && (j.discoveredAt ?? j.firstSeenAt) > lastVisit).length : 0;
   const today = forYou.filter((j) => fresh(j) && now - j.firstSeenAt < DAY).length;
   const week = forYou.filter((j) => fresh(j) && now - j.firstSeenAt < 7 * DAY).length;
 
@@ -266,7 +266,7 @@ export function drawerHtml(job, { description, loadingDescription, extension, no
   const facts = [
     ['Location', job.locations?.length ? job.locations.slice(0, 4).join(' / ') + (job.locations.length > 4 ? ` +${job.locations.length - 4}` : '') : REGION_LABELS[job.regions?.[0]] || '—'],
     ['Term', [job.terms?.join(', '), job.duration].filter(Boolean).join(' · ') || 'Not specified'],
-    ['Discovered', job.gone ? '—' : job.baseline ? 'Before tracking began' : `${timeAgo(job.firstSeenAt, now)}`],
+    ['Discovered', job.gone ? '—' : job.discoveredAt ? timeAgo(job.discoveredAt, now) : job.baseline ? 'Before tracking began' : timeAgo(job.firstSeenAt, now)],
     ['Posted', job.postedAt ? formatDate(job.postedAt, true) : 'Unknown'],
     ['Focus', job.spec || '—'],
     ['Found via', (job.sources || []).map((s) => SOURCE_LABELS[s] || s).join(', ') || '—'],

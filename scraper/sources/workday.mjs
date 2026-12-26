@@ -139,13 +139,14 @@ export async function fetchWorkday(source, ctx) {
     }
   };
 
-  const overview = await search({ appliedFacets: {}, limit: 1, offset: 0, searchText: '' });
+  const overview = await search({ appliedFacets: {}, offset: 0, searchText: '' });
+  collect(overview.jobPostings || [], false);
   await sleep(PACE_MS);
   const facets = studentFacets(overview.facets);
   // Workday reports `total` on the first page only; later pages say 0.
-  const paginate = async (maxPages, body, fromStudentFacet) => {
-    let total = 0;
-    for (let page = 0; page < maxPages; page++) {
+  const paginate = async (maxPages, body, fromStudentFacet, firstPage) => {
+    let total = firstPage?.total || 0;
+    for (let page = firstPage ? 1 : 0; page < maxPages; page++) {
       const data = await search({ ...body, offset: page * PAGE_SIZE });
       const postings = data.jobPostings || [];
       total = data.total || total;
@@ -157,9 +158,14 @@ export async function fetchWorkday(source, ctx) {
 
   for (const facet of facets) await paginate(MAX_FACET_PAGES, { appliedFacets: { [facet.param]: [facet.id] }, searchText: '' }, true);
 
-  // Keyword search still catches untagged postings; with a facet available, only its top results are worth the requests.
-  const keywordPages = facets.length ? 1 : MAX_PAGES;
-  for (const searchText of source.queries || ['intern', 'co-op']) await paginate(keywordPages, { appliedFacets: {}, searchText }, false);
+  // Small unfaceted boards (e.g. Sun Life Campus) can be read in full for the
+  // cost of keyword searches, including titles that only say "Student".
+  if (!facets.length && !source.queries && overview.total > 0 && overview.total <= 3 * PAGE_SIZE) {
+    await paginate(Math.ceil(overview.total / PAGE_SIZE), { appliedFacets: {}, searchText: '' }, false, overview);
+  } else {
+    const queries = source.queries || (facets.length ? ['intern', 'co-op'] : ['intern', 'co-op', 'student']);
+    for (const searchText of queries) await paginate(facets.length ? 1 : MAX_PAGES, { appliedFacets: {}, searchText }, false);
+  }
 
   let detailsBlocked = false;
   const out = [];

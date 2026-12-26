@@ -3,10 +3,9 @@ import { isInternship, isSoftwareRole } from '../lib/classify.mjs';
 import { decodeEntities, htmlToText } from '../lib/text.mjs';
 
 // SAP SuccessFactors "career site builder" boards (jobs.scotiabank.com, jobs.rogers.com, ...).
-// They have no JSON API; the server-rendered search page is stable across tenants.
+// Classic boards render tables or tiles. Unify boards publish a full RSS sitemap.
 const PACE_MS = 700;
-const PAGE_SIZE = 25;
-const MAX_PAGES = 4;
+const MAX_PAGES = 40;
 
 const clean = (html) => decodeEntities(String(html || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 
@@ -18,24 +17,54 @@ export function cleanLocation(raw) {
     .replace(/,\s*US$/, ', USA');
 }
 
+function parseDate(raw, html) {
+  const value = clean(raw);
+  const numeric = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+  if (!numeric) return Date.parse(value) || null;
+  const [, a, b, year] = numeric;
+  const [day, month] = /lang="en-GB"/i.test(html) ? [a, b] : [b, a];
+  const date = new Date(Date.UTC(year.length === 2 ? 2000 + Number(year) : Number(year), month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === Number(day) ? date.getTime() : null;
+}
+
 export function parseSearchPage(html, origin) {
-  const total = Number(html.match(/paginationLabel[\s\S]*?of\s*<b>(\d+)<\/b>/)?.[1] || 0);
+  const label = html.match(/(?:paginationLabel|tile-search-results-label)"[^>]*>([\s\S]*?)<\/span>/)?.[1];
+  const total = Number(clean(label).match(/\bof\s+([\d,]+)/i)?.[1].replaceAll(',', '') || 0);
   const rows = [];
-  for (const [row] of html.matchAll(/<tr class="data-row"[\s\S]*?<\/tr>/g)) {
-    const link = row.match(/<a href="([^"]*\/job\/[^"]+)" class="jobTitle-link"[^>]*>([\s\S]*?)<\/a>/);
+  for (const [row] of html.matchAll(/<tr class="data-row"[\s\S]*?<\/tr>|<li class="job-tile\b[^>]*>[\s\S]*?<\/li>/g)) {
+    const link = row.match(/<a\b(?=[^>]*class="jobTitle-link\b)[^>]*href="([^"]*\/job\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/);
     if (!link) continue;
     const path = decodeEntities(link[1]);
-    const reqId = path.match(/\/(\d+)\/?$/)?.[1];
+    const reqId = path.match(/\/(\d+)\/?(?:\?.*)?$/)?.[1];
     if (!reqId) continue;
+    const tile = Object.fromEntries([...row.matchAll(/-desktop-section-(\w+)-value">([\s\S]*?)<\/div>/g)].map(([, k, v]) => [k, clean(v)]));
+    const location = tile.location || tile.multilocation || [tile.city, tile.state, tile.country].filter(Boolean).join(', ');
     rows.push({
       reqId,
       url: new URL(path, origin).toString(),
       title: clean(link[2]),
-      location: cleanLocation(row.match(/<span class="jobLocation">([\s\S]*?)<\/span>/)?.[1]),
-      date: Date.parse(clean(row.match(/<span class="jobDate">([\s\S]*?)<\/span>/)?.[1])) || null,
+      location: cleanLocation(location || row.match(/<span class="jobLocation">([\s\S]*?)<\/span>/)?.[1]),
+      date: parseDate(tile.date || row.match(/<span class="jobDate\b[^"]*">([\s\S]*?)<\/span>/)?.[1], html),
     });
   }
   return { total, rows };
+}
+
+export function* sitemapJobs(xml, origin) {
+  if (!xml.includes('<rss ')) throw new Error('Expected a SuccessFactors RSS sitemap');
+  for (const [item] of xml.matchAll(/<item>[\s\S]*?<\/item>/g)) {
+    const reqId = item.match(/<g:id>(\d+)<\/g:id>/)?.[1];
+    const url = decodeEntities(item.match(/<link>([^<]+)<\/link>/)?.[1]);
+    if (!reqId || !url.startsWith(`${origin}/`)) continue;
+    const location = clean(item.match(/<g:location>(.*?)<\/g:location>/)?.[1]);
+    const title = clean(item.match(/<title>(.*?)<\/title>/)?.[1]);
+    const suffix = ` (${location})`;
+    yield {
+      reqId, url, location: cleanLocation(location),
+      title: title.endsWith(suffix) ? title.slice(0, -suffix.length) : title,
+      description: item.match(/<description><!\[CDATA\[([\s\S]*?)\]\]><\/description>/)?.[1],
+    };
+  }
 }
 
 export function parseJobPage(html) {
@@ -46,8 +75,9 @@ export function parseJobPage(html) {
     const ends = ['<p class="job-location"', 'class="applylink', 'class="job-apply'].map((m) => body.indexOf(m)).filter((i) => i > 0);
     description = htmlToText(body.slice(0, ends.length ? Math.min(...ends) : 20000));
   }
-  const posted = html.match(/itemprop="datePosted" content="([^"]+)"/)?.[1];
-  return { description, postedAt: posted ? Date.parse(posted) || null : null };
+  const posted = html.match(/itemprop="datePosted" content="([^"]+)"/)?.[1]
+    || html.match(/Posting Start Date:\s*<\/span>\s*<span[^>]*>([^<]+)/i)?.[1];
+  return { description, postedAt: parseDate(posted, html) };
 }
 
 export async function fetchSuccessFactors(source, ctx) {
@@ -55,24 +85,44 @@ export async function fetchSuccessFactors(source, ctx) {
   const host = new URL(origin).hostname;
   const found = new Map();
 
-  for (const q of source.queries || ['co-op', 'internship', 'intern', 'student']) {
-    for (let page = 0; page < MAX_PAGES; page++) {
-      const html = await fetchText(`${origin}/search/?q=${encodeURIComponent(q)}&sortColumn=referencedate&sortDirection=desc&startrow=${page * PAGE_SIZE}`);
+  const collect = (rows) => {
+    for (const r of rows) if (isInternship(r.title) && isSoftwareRole(r.title)) found.set(r.reqId, r);
+  };
+  searches: for (const q of source.queries || ['co-op', 'internship', 'intern', 'student', 'coop']) {
+    let offset = 0;
+    const seen = new Set();
+    for (let page = 0; page < (source.maxPages ?? MAX_PAGES); page++) {
+      const html = await fetchText(`${origin}/search/?q=${encodeURIComponent(q)}&sortColumn=referencedate&sortDirection=desc&startrow=${offset}`);
+      if (html.includes('xweb/rmk-jobs-search')) {
+        await sleep(PACE_MS);
+        collect(sitemapJobs(await fetchText(`${origin}/sitemap.xml`), origin));
+        await sleep(PACE_MS);
+        break searches;
+      }
       const { total, rows } = parseSearchPage(html, origin);
-      for (const r of rows) if (isInternship(r.title) && isSoftwareRole(r.title)) found.set(r.reqId, r);
+      collect(rows);
       await sleep(PACE_MS);
-      if (rows.length < PAGE_SIZE || (page + 1) * PAGE_SIZE >= total) break;
+      if (!rows.length || seen.has(rows[0].reqId)) break;
+      seen.add(rows[0].reqId);
+      offset += rows.length;
+      if (total ? offset >= total : !html.includes(`startrow=${offset}`)) break;
     }
   }
 
   const out = [];
   for (const r of found.values()) {
     const id = `sf:${host}:${r.reqId}`;
-    const posting = { id, title: r.title, url: r.url, locations: [r.location].filter(Boolean), postedAt: ctx.known(id)?.postedAt ?? r.date };
-    if (!ctx.hasDescription(id)) {
+    const known = ctx.known(id);
+    const text = htmlToText(r.description);
+    const offices = text.match(/All Available Locations:[ \t]*([^\r\n]+)/i)?.[1];
+    const locations = offices ? offices.split(';').map((s) => s.trim()).filter(Boolean) : [r.location].filter(Boolean);
+    const posting = { id, title: r.title, url: r.url, locations, postedAt: r.date ?? (known?.primary === 'successfactors' ? known.postedAt : null) };
+    const needsDescription = !ctx.hasDescription(id);
+    if (needsDescription) posting.description = text || undefined;
+    if ((needsDescription && !posting.description) || !posting.postedAt) {
       try {
         const detail = parseJobPage(await fetchText(r.url, { retries: 1 }));
-        posting.description = detail.description || undefined;
+        posting.description ||= detail.description || undefined;
         posting.postedAt = detail.postedAt ?? posting.postedAt;
       } catch (error) {
         ctx.log(`  detail failed for ${id}: ${error.message}`);

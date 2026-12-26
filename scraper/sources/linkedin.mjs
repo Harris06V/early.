@@ -11,6 +11,8 @@ const PAGE_SIZE = 10;
 const PAST_WEEK = 'r604800';
 
 const SEARCHES = [
+  { keywords: 'software intern', location: 'Greater Toronto Area, Canada' },
+  { keywords: 'developer co-op', location: 'Toronto, Ontario, Canada' },
   { keywords: 'software intern', location: 'Canada' },
   { keywords: 'software co-op', location: 'Canada' },
   { keywords: 'developer intern', location: 'Canada' },

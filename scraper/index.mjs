@@ -50,8 +50,7 @@ async function main() {
 
   const prefs = readJson(join(ROOT, 'config', 'preferences.json'));
   const companies = loadCompanies(join(ROOT, 'config', 'companies.json'));
-  let sources = buildSourceList(companies.sources);
-  if (args.only) sources = sources.filter((s) => s.id.includes(args.only));
+  const sources = buildSourceList(companies.sources);
 
   const previous = readJson(join(outDir, 'jobs.json'), { jobs: [] });
   const state = readJson(join(outDir, 'state.json'), { version: SCHEMA_VERSION });
@@ -65,7 +64,7 @@ async function main() {
     hasDescription: (id) => Boolean(store.get(id)?.desc),
   };
 
-  const due = sources.filter((s) => isDue(s, state.sources?.[s.id], started));
+  const due = sources.filter((s) => (!args.only || s.id.includes(args.only)) && isDue(s, state.sources?.[s.id], started));
   log(`Scanning ${due.length}/${sources.length} sources`);
 
   async function run(source) {
@@ -88,7 +87,15 @@ async function main() {
   await Promise.all([
     mapPool(parallel, 8, run),
     ...lanes.map(async (lane) => {
-      for (const source of lane) await run(source);
+      // Leave room to publish even if slow boards consume most of the Actions timeout.
+      lane.sort((a, b) => (state.sources[a.id]?.lastAttemptAt || 0) - (state.sources[b.id]?.lastAttemptAt || 0));
+      for (const source of lane) {
+        if (process.env.GITHUB_ACTIONS && Date.now() - started > 16 * 60000) {
+          log(`::warning::Deferring ${source.id} and remaining ${source.adapter.lane} boards to the next scan`);
+          break;
+        }
+        await run(source);
+      }
     }),
   ]);
 
@@ -99,7 +106,7 @@ async function main() {
     .jobs()
     .filter((j) => j.status === 'open' && !j.desc && /^(gh|lever|ashby|wd):/.test(j.id))
     .sort((a, b) => Number(b.relevant) - Number(a.relevant) || b.firstSeenAt - a.firstSeenAt)
-    .slice(0, prefs.enrichPerRun);
+    .slice(0, Date.now() - started > 14 * 60000 ? 0 : prefs.enrichPerRun);
   const [wdPending, otherPending] = [pending.filter((j) => j.id.startsWith('wd:')), pending.filter((j) => !j.id.startsWith('wd:'))];
   let enriched = 0;
   const apply = async (job) => {
@@ -146,12 +153,14 @@ async function main() {
   writeFileSync(join(outDir, 'jobs.json'), JSON.stringify(output));
   state.version = SCHEMA_VERSION;
   writeFileSync(join(outDir, 'state.json'), JSON.stringify(state));
+  const overdue = sourceSummary.filter((s) => !s.lastSuccessAt || output.generatedAt - s.lastSuccessAt > 3600000);
+  if (!args.only && overdue.length) log(`::warning::No successful scan within an hour: ${overdue.map((s) => s.id).join(', ')}`);
 
   log(`\n${output.counts.open} open (${output.counts.relevant} for you) · ${created.length} new · ${fresh.length} notify-worthy · ${enriched} enriched · ${dropped.length} pruned · ${((Date.now() - started) / 1000).toFixed(1)}s`);
 
   if (!args['no-notify'] && !firstRun && fresh.length) await notify(fresh, { siteUrl: siteUrl(), log });
 
-  const attempted = due.length;
+  const attempted = due.filter((s) => state.sources[s.id]?.lastAttemptAt === started).length;
   const failed = due.filter((s) => state.sources[s.id]?.lastAttemptAt === started && state.sources[s.id]?.lastError).length;
   if (attempted && failed === attempted) {
     console.error('Every source failed this run.');

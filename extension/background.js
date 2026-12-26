@@ -195,7 +195,8 @@ async function poll({ manual = false } = {}) {
   const hidden = new Set(local.hidden || []);
   const candidates = data.jobs.filter((j) => j.status === 'open' && !j.baseline && (j.relevant || watch.has(j.company)) && !hidden.has(j.id));
   const seen = new Set(local.seenIds || []);
-  const fresh = local.initialized ? candidates.filter((j) => !seen.has(j.id) && Date.now() - j.firstSeenAt < 86400000) : [];
+  const fresh = local.initialized ? candidates.filter((j) => !seen.has(j.id) && Date.now() - (j.discoveredAt ?? j.firstSeenAt) < 86400000) : [];
+  fresh.sort((a, b) => Number(b.regions.includes('gta')) - Number(a.regions.includes('gta')));
 
   await chrome.storage.local.set({ seenIds: candidates.map((j) => j.id).slice(0, 8000), initialized: true, lastPollAt: Date.now(), lastScanAt: data.generatedAt });
 

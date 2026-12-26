@@ -2,7 +2,8 @@ name: Scan
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    # Avoid the busy top of the hour. External timers can also use workflow_dispatch.
+    - cron: '13,43 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -18,7 +19,7 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v4
 
@@ -32,6 +33,9 @@ jobs:
           if git ls-remote --exit-code --heads origin data > /dev/null; then
             git fetch --depth=1 origin data
             git archive FETCH_HEAD | tar -x -C data
+          elif [ "$?" != 2 ]; then
+            echo "::error::Cannot check the data branch; refusing to overwrite previous tracking state"
+            exit 1
           fi
 
       - name: Scan sources

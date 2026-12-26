@@ -27,6 +27,10 @@ export function canonicalIdFromUrl(raw) {
   const host = url.hostname.toLowerCase();
   const path = url.pathname;
   let m;
+  if ((host.endsWith('.eightfold.ai') || host === 'apply.careers.microsoft.com') && (m = path.match(/\/careers\/job\/(\d+)/))) return `ef:${host}:${m[1]}`;
+  if (host.endsWith('.recruitee.com') && (m = path.match(/^\/o\/([^/]+)/))) return `recruitee:${host}:${m[1]}`;
+  if (path.includes('/job/') && (m = path.match(/\/(\d+)\/?$/)) &&
+      (url.searchParams.get('ats') === 'successfactors' || host === 'careers.deloitte.ca')) return `sf:${host}:${m[1]}`;
 
   const ghJid = url.searchParams.get('gh_jid');
   if (ghJid && /^\d+$/.test(ghJid)) return `gh:${ghJid}`;

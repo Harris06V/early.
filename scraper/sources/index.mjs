@@ -6,12 +6,18 @@ import { fetchSuccessFactors } from './successfactors.mjs';
 import { fetchAmazon } from './amazon.mjs';
 import { fetchSimplify } from './simplify.mjs';
 import { fetchLinkedIn } from './linkedin.mjs';
+import { fetchEightfold } from './eightfold.mjs';
+import { fetchRecruitee } from './recruitee.mjs';
+import { fetchSmartRecruiters } from './smartrecruiters.mjs';
 
 /**
  * lane: sources in the same lane run sequentially (Workday shares one per-IP rate limit).
  * holdDays: the source only lists recent postings, so a job it stops listing isn't closed until it has been unseen this long.
  */
 export const ADAPTERS = {
+  smartrecruiters: { fetch: fetchSmartRecruiters, everyMinutes: 15, lane: 'smartrecruiters', label: 'SmartRecruiters' },
+  eightfold: { fetch: fetchEightfold, everyMinutes: 15, lane: null, label: 'Eightfold' },
+  recruitee: { fetch: fetchRecruitee, everyMinutes: 15, lane: null, label: 'Recruitee' },
   greenhouse: { fetch: fetchGreenhouse, everyMinutes: 0, lane: null, label: 'Greenhouse' },
   lever: { fetch: fetchLever, everyMinutes: 0, lane: null, label: 'Lever' },
   ashby: { fetch: fetchAshby, everyMinutes: 0, lane: null, label: 'Ashby' },
@@ -19,7 +25,7 @@ export const ADAPTERS = {
   successfactors: { fetch: fetchSuccessFactors, everyMinutes: 10, lane: null, label: 'SuccessFactors' },
   amazon: { fetch: fetchAmazon, everyMinutes: 10, lane: null, label: 'Amazon Jobs' },
   simplify: { fetch: fetchSimplify, everyMinutes: 0, lane: null, label: 'Simplify (community)' },
-  linkedin: { fetch: fetchLinkedIn, everyMinutes: 30, lane: null, label: 'LinkedIn', holdDays: 21 },
+  linkedin: { fetch: fetchLinkedIn, everyMinutes: 20, lane: null, label: 'LinkedIn', holdDays: 21 },
 };
 
 export const GLOBAL_SOURCES = ['simplify', 'linkedin'];

@@ -128,8 +128,26 @@ test('a first scan never notifies, but exact publish times are shown truthfully'
   assert.equal(jobs[0].firstSeenAt, now - 0.5 * HOUR);
 });
 
-test('identical requisitions from one source collapse', () => {
+test('distinct direct applications with identical titles and cities stay visible', () => {
   const store = createStore({ prefs, companies, now: 1 });
   store.ingest(gh, [posting(), posting({ id: 'gh:2' }), posting({ id: 'gh:3', locations: ['Waterloo, ON'] })]);
-  assert.equal(store.finalize(new Set([gh.id])).jobs.length, 2);
+  assert.equal(store.finalize(new Set([gh.id])).jobs.length, 3);
+});
+
+test('a direct posting corrects late feed dates without losing a saved ID or a Toronto office', () => {
+  const now = 1e12;
+  const state = {};
+  const url = 'https://careers.deloitte.ca/job/Software/123/';
+  const store = createStore({ prefs, companies, state, now });
+  store.ingest(simplify, [posting({ id: 'simplify:old', url, postedAt: now, postedPrecise: true })]);
+  const sf = { id: 'successfactors:careers.deloitte.ca', ats: 'successfactors' };
+  store.ingest(sf, [posting({ id: 'sf:careers.deloitte.ca:123', title: 'Software Engineering Intern',
+    url, postedAt: now - 200 * HOUR, locations: ['Montreal, QC'] })]);
+  const { jobs, notifiable } = store.finalize(new Set([sf.id, simplify.id]));
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].id, 'simplify:old');
+  assert.equal(jobs[0].postedAt, now - 200 * HOUR);
+  assert.equal(jobs[0].discoveredAt, now);
+  assert.ok(jobs[0].regions.includes('gta'));
+  assert.equal(notifiable.length, 0);
 });

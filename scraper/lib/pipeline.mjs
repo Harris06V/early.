@@ -1,6 +1,6 @@
 import { classifyLocations, inScope } from './location.mjs';
 import { detectDuration, detectTerms, isInternship, isPhD, isSoftwareRole, sortTerms, specialization } from './classify.mjs';
-import { cityOf, cleanUrl, fingerprint } from './ids.mjs';
+import { canonicalIdFromUrl, cityOf, cleanUrl, fingerprint } from './ids.mjs';
 import { truncate } from './text.mjs';
 
 const HOUR = 3600000;
@@ -70,6 +70,9 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
   state.sightings ??= {};
 
   const index = (job) => {
+    // Existing aggregator entries may predate direct support for this board.
+    const canonical = canonicalIdFromUrl(job.url);
+    if (canonical && canonical !== job.id) alias.set(canonical, job.id);
     for (const a of job.altIds || []) alias.set(a, job.id);
     const fp = fingerprint(job.company, job.title);
     if (!byFp.has(fp)) byFp.set(fp, []);
@@ -104,6 +107,7 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
       coop: c.coop,
       postedAt: c.postedAt,
       postedPrecise: c.postedPrecise,
+      discoveredAt: now,
       // Discovery time is when we first saw it, backdated to the publish time when the source reports it precisely.
       firstSeenAt: c.postedPrecise && c.postedAt <= now ? c.postedAt : baseline && c.postedAt ? Math.min(c.postedAt, now) : now,
       lastSeenAt: now,
@@ -126,9 +130,15 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
 
   function merge(job, c, source) {
     const rank = sourceRank(source.ats);
-    if (rank >= (job.rank ?? 0)) {
+    const previousRank = job.rank ?? sourceRank(job.primary);
+    if (rank >= previousRank) {
       Object.assign(job, { title: c.title, url: c.url, rank, primary: source.ats });
-      if (c.locations.length) job.locations = c.locations;
+    }
+    // Search cards sometimes list only the first office for a multi-city role.
+    if (c.locations.length) {
+      job.locations = job.sources.length === 1 && job.primary === source.ats && job.sources[0] === source.ats
+        ? c.locations
+        : [...new Set([...job.locations, ...c.locations])];
     }
     if (c.id !== job.id && !(job.altIds || []).includes(c.id)) {
       (job.altIds ??= []).push(c.id);
@@ -137,9 +147,12 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
     if (!job.sources.includes(source.ats)) job.sources.push(source.ats);
     job.terms = sortTerms([...job.terms, ...c.terms]);
     job.duration ||= c.duration;
-    if (c.postedAt && (!job.postedAt || (c.postedPrecise && (!job.postedPrecise || c.postedAt < job.postedAt)))) {
+    // A community feed can timestamp its own submission weeks after the employer posted.
+    if (c.postedAt && (!job.postedAt || rank > previousRank ||
+        (rank === previousRank && c.postedPrecise && (!job.postedPrecise || c.postedAt < job.postedAt)))) {
       job.postedAt = c.postedAt;
       job.postedPrecise = c.postedPrecise;
+      if (now - c.postedAt > STALE_MS && created.includes(job)) job.baseline = true;
     }
     job.lastSeenAt = now;
     if (job.status === 'closed') Object.assign(job, { status: 'open', closedAt: null });
@@ -155,11 +168,11 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
       const touched = new Set();
       const holdMs = (source.adapter?.holdDays || 0) * DAY;
       const sightings = holdMs ? (state.sightings[source.id] ??= {}) : null;
-      // Companies often open several identical requisitions (same title, same cities); show them once.
+      // Direct boards can have distinct applications for the same title and city.
       const batch = new Map();
       for (const c of postings) {
         const dupKey = `${fingerprint(c.company, c.title)}|${c.locations.map((l) => l.toLowerCase()).sort().join(';')}`;
-        let job = get(c.id) || batch.get(dupKey) || find(c, source.id);
+        let job = get(c.id) || (AGGREGATORS.has(source.ats) && batch.get(dupKey)) || find(c, source.id);
         if (job) merge(job, c, source);
         else job = create(c, source, baseline);
         batch.set(dupKey, job);

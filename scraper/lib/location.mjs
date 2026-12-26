@@ -1,8 +1,13 @@
 const GTA = [
   'toronto', 'north york', 'scarborough', 'etobicoke', 'mississauga', 'brampton', 'markham', 'vaughan',
   'richmond hill', 'oakville', 'burlington', 'pickering', 'ajax', 'whitby', 'oshawa', 'thornhill', 'concord',
-  'woodbridge', 'milton', 'newmarket', 'aurora, on', 'caledon', 'king city', 'stouffville', 'gta', 'greater toronto',
+  'woodbridge', 'milton(?! keynes)', 'newmarket', 'caledon', 'king city', 'stouffville', 'gta',
+  'east york', 'halton hills', 'east gwillimbury', 'georgina', 'clarington', 'scugog', 'whitchurch-stouffville',
+  'york region', 'peel region', 'durham region', 'halton region', 'greater toronto area',
 ];
+const GTA_CITY = new RegExp(`\\b(?:${GTA.join('|')})\\b`, 'g');
+// Require local context for names widely shared with other cities.
+const GTA_WITH_PROVINCE = /\b(?:aurora|georgetown|bowmanville|uxbridge|brock|king|york|maple|bolton|port perry|acton|keswick)[,\s-]+(?:on|ontario|canada)\b/;
 const ONTARIO = [
   'waterloo', 'kitchener', 'cambridge, on', 'guelph', 'hamilton', 'ottawa', 'kanata', 'nepean', 'london, on',
   'london, ontario', 'kingston', 'windsor, on', 'barrie', 'sudbury', 'peterborough', 'st. catharines', 'niagara',
@@ -17,7 +22,7 @@ const CA_PROVINCE = /,\s*(on|bc|ab|qc|mb|sk|ns|nb|nl|pe|pei|yt|nt|nu)\b/;
 const US_STATES = new Set(
   'al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc'.split(' '),
 );
-const US_STATE_NAMES = /\b(california|new york|washington|texas|massachusetts|illinois|colorado|georgia|virginia|pennsylvania|new jersey|oregon|florida|north carolina|michigan|minnesota|arizona|utah|ohio|maryland|tennessee|wisconsin|connecticut|missouri|indiana|nevada)\b/;
+const US_STATE_NAMES = /\b(california|new york|washington|texas|massachusetts|illinois|colorado|georgia|virginia|pennsylvania|new jersey|oregon|florida|north carolina|michigan|minnesota|arizona|utah|ohio|maryland|tennessee|wisconsin|connecticut|missouri|indiana|nevada|vermont|maine|new hampshire|kentucky|iowa)\b/;
 const US_CITIES = /\b(san francisco|new york|nyc|seattle|bellevue|redmond|mountain view|palo alto|menlo park|sunnyvale|san jose|santa clara|cupertino|los angeles|austin|boston|cambridge, ma|chicago|denver|atlanta|miami|bay area|silicon valley)\b/;
 const INTERNATIONAL = new RegExp(
   `\\b(${[
@@ -51,7 +56,7 @@ export const REGION_LABELS = {
 
 /** Maps a free-form location string to a coarse region used for relevance and filtering. */
 export function classifyLocation(raw) {
-  const s = ` ${String(raw || '').toLowerCase().replace(/\s+/g, ' ').trim()} `;
+  const s = ` ${String(raw || '').toLowerCase().replace(/[_\s]+/g, ' ').trim()} `;
   if (!s.trim()) return 'unknown';
   const remote = /\b(remote|anywhere|virtual|work from home|distributed)\b/.test(s);
 
@@ -61,7 +66,17 @@ export function classifyLocation(raw) {
   const caProvince = CA_PROVINCE.test(s);
   const usState = stateCodes.some((code) => US_STATES.has(code) && !(code === 'ca' && hasCanadaWord));
   const usAmbiguousCity = /waterloo,\s*ia|hamilton,\s*(oh|nj|mt)|london,\s*(ky|oh)|kingston,\s*ny|vancouver,\s*wa|ontario,\s*ca\b/.test(s);
-  const isGta = !usAmbiguousCity && GTA.some((city) => s.includes(city));
+  // Check each city separately: "Burlington, MA / Toronto, ON" still includes Toronto.
+  const isGta = GTA_WITH_PROVINCE.test(s) || [...s.matchAll(GTA_CITY)].some((match) => {
+    const tail = s.slice(match.index + match[0].length);
+    const suffix = tail.replace(/^[,\s-]+/, '');
+    const code = tail.match(/^\s*,\s*([a-z]{2})\b/)?.[1];
+    if (/^(?:on|ontario|canada)\b/.test(suffix)) return true;
+    // "Toronto, CA" uses a country code; "Concord, CA" usually means California.
+    if (code === 'ca' && (hasCanadaWord || match[0] === 'toronto')) return true;
+    if (US_STATES.has(code)) return false;
+    return US_STATE_NAMES.exec(suffix)?.index !== 0 && !/^(?:usa|us|united states|uk|united kingdom|england)\b/.test(suffix);
+  });
   const isOntario = !usAmbiguousCity && (ONTARIO.some((city) => s.includes(city)) || /,\s*on\b/.test(s));
   const canadaSignal = hasCanadaWord || caProvince || isGta || isOntario || (!usAmbiguousCity && CANADA_CITIES.some((city) => s.includes(city)));
   const usSignal = /\b(united states|usa|u\.s\.a?\.?|us)\b/.test(s) || usState || US_STATE_NAMES.test(s) || US_CITIES.test(s);
