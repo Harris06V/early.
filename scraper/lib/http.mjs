@@ -2,9 +2,8 @@ const USER_AGENT = 'early-internship-tracker/1.0 (+https://github.com/; personal
 
 export class HttpError extends Error {
   constructor(status, url, retryAfterMs = null) {
-    super(`HTTP ${status} for ${url}`);
+    super(`HTTP ${status} for ${new URL(url).hostname}`);
     this.status = status;
-    this.url = url;
     this.retryAfterMs = retryAfterMs;
   }
 }
@@ -33,12 +32,13 @@ export function fetchText(url, options = {}) {
   return fetchWithRetry(url, { accept: 'text/html,application/xhtml+xml', ...options }, (res) => res.text());
 }
 
-async function fetchWithRetry(url, { method = 'GET', body, headers = {}, accept, timeoutMs = 25000, retries = 2, onResponse }, read) {
+async function fetchWithRetry(url, { method = 'GET', body, headers = {}, accept, timeoutMs = 25000, retries = 2, onResponse, redirect = 'follow' }, read) {
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const res = await fetch(url, {
         method,
+        redirect,
         body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
         headers: {
           'user-agent': USER_AGENT,

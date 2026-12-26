@@ -1,4 +1,5 @@
-import { fillComposer, extractPostingText, copyText } from './inject.js';
+import { fillComposer, extractPostingText } from './inject.js';
+import { SITE, FEED, conversation, postingUrl, isTracker, migrateSettings } from './privacy.js';
 
 const DEFAULT_PREFIX =
   'Using my resume, experience, and the cover letter instructions already in this conversation, write a tailored cover letter for the job posting below.';
@@ -9,11 +10,12 @@ const DEFAULTS = {
 };
 const MAX_DESCRIPTION = 14000;
 const POLL_MINUTES = 3;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ready = migrateSettings(chrome.storage);
 
 async function getSettings() {
-  const { settings } = await chrome.storage.sync.get('settings');
-  return { ...DEFAULTS, ...settings };
+  await ready;
+  const { settings } = await chrome.storage.local.get('settings');
+  return { ...DEFAULTS, ...settings, conversationUrl: conversation(settings?.conversationUrl) };
 }
 
 function buildPrompt(prefix, job, description) {
@@ -25,7 +27,7 @@ function buildPrompt(prefix, job, description) {
     job.title ? `Role: ${job.title}` : null,
     job.locations?.length ? `Location: ${job.locations.join(' / ')}` : null,
     job.terms?.length ? `Term: ${job.terms.join(', ')}` : null,
-    job.url ? `Posting: ${job.url}` : null,
+    postingUrl(job.url) ? `Posting: ${postingUrl(job.url)}` : null,
     '',
     'Job description:',
     description || '(The description could not be captured automatically. Please open and read the posting at the link above.)',
@@ -57,10 +59,9 @@ function waitForComplete(tabId, timeoutMs = 30000) {
 
 /** Focuses the configured conversation if it's already open anywhere, otherwise opens it. */
 async function focusConversation(conversationUrl) {
-  const url = conversationUrl || 'https://chatgpt.com/';
-  const convId = url.match(/\/c\/([\w-]+)/)?.[1];
-  const tabs = await chrome.tabs.query({ url: ['https://chatgpt.com/*', 'https://chat.openai.com/*'] });
-  let tab = convId ? tabs.find((t) => t.url?.includes(`/c/${convId}`)) : null;
+  const url = conversationUrl;
+  const tabs = await chrome.tabs.query({ url: 'https://chatgpt.com/*' });
+  let tab = tabs.find((t) => conversation(t.url) === url);
   if (tab) {
     await chrome.tabs.update(tab.id, { active: true });
   } else {
@@ -69,19 +70,6 @@ async function focusConversation(conversationUrl) {
   await chrome.windows.update(tab.windowId, { focused: true });
   await waitForComplete(tab.id);
   return tab;
-}
-
-/** Opens a posting in a background tab long enough to read its text. */
-async function captureFromUrl(url) {
-  const tab = await chrome.tabs.create({ url, active: false });
-  try {
-    await waitForComplete(tab.id, 30000);
-    await sleep(1500);
-    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: extractPostingText, args: [MAX_DESCRIPTION] });
-    return result?.text || null;
-  } finally {
-    chrome.tabs.remove(tab.id).catch(() => {});
-  }
 }
 
 async function deliver(prompt) {
@@ -93,33 +81,26 @@ async function deliver(prompt) {
   const tab = await focusConversation(settings.conversationUrl);
   let result;
   try {
-    [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: fillComposer, args: [prompt] });
-  } catch (error) {
-    result = { ok: false, reason: String(error?.message || error) };
+    [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fillComposer, args: [prompt, settings.conversationUrl] });
+  } catch {
+    result = { ok: false, reason: 'insert-failed' };
   }
   if (result?.ok) return { ok: true, method: result.method };
-  let copied = false;
-  try {
-    [{ result: copied }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: copyText, args: [prompt] });
-  } catch {}
-  return { ok: false, reason: result?.reason || 'insert-failed', chatgptOpened: true, copied };
+  return { ok: false, reason: result?.reason || 'insert-failed', chatgptOpened: true };
 }
 
 async function generate(job, description) {
   const settings = await getSettings();
-  let captured = false;
-  if (!description && job.url) {
-    description = await captureFromUrl(job.url).catch(() => null);
-    captured = Boolean(description);
-  }
-  const outcome = await deliver(buildPrompt(settings.promptPrefix, job, description));
-  return { ...outcome, captured };
+  return deliver(buildPrompt(settings.promptPrefix, job, description?.slice(0, MAX_DESCRIPTION)));
 }
 
 /** Toolbar button / context menu: build the prompt from whatever job page you're on. */
 async function generateFromTab(tab, selectionText) {
-  let description = selectionText?.trim() || null;
-  let title = tab.title;
+  if (!postingUrl(tab.url) || tab.url.startsWith(SITE) || tab.url.startsWith('https://chatgpt.com/')) {
+    return notify('cover-fallback', 'Open a job posting first', 'Use the extension on an HTTPS job page.');
+  }
+  let description = selectionText?.trim().slice(0, MAX_DESCRIPTION) || null;
+  let title = description ? '' : tab.title;
   if (!description) {
     try {
       const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: extractPostingText, args: [MAX_DESCRIPTION] });
@@ -127,25 +108,32 @@ async function generateFromTab(tab, selectionText) {
       title = result?.title || title;
     } catch {}
   }
+  if (!description) return notify('cover-fallback', 'No job description detected', 'Select the posting text and use the right-click menu.');
   const settings = await getSettings();
-  const prompt = buildPrompt(settings.promptPrefix, { title: title?.replace(/\s+[|\-–]\s+.*$/, ''), url: tab.url }, description);
+  const prompt = buildPrompt(settings.promptPrefix, { title: title?.replace(/\s+[|\-–]\s+.*$/, ''), url: selectionText ? '' : tab.url }, description);
   const outcome = await deliver(prompt);
   if (!outcome.ok) {
-    notify('cover-fallback', 'Couldn’t fill ChatGPT automatically', outcome.copied ? 'The prompt is on your clipboard. Paste it into the conversation.' : `Reason: ${outcome.reason}`);
+    notify('cover-fallback', 'Couldn’t fill ChatGPT automatically', `Reason: ${outcome.reason}`);
   }
 }
 
 /* ---------- Messages ---------- */
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id) return false;
+  const options = sender.url === chrome.runtime.getURL('options.html');
+  if (options ? !['GET_SETTINGS', 'TEST_FILL', 'POLL_NOW'].includes(msg?.type)
+    : !isTracker(sender) || !['GENERATE', 'SYNC', 'OPEN_OPTIONS'].includes(msg?.type)) return false;
   (async () => {
     switch (msg?.type) {
       case 'GET_SETTINGS':
-        return getSettings();
+        return { settings: await getSettings() };
       case 'GENERATE':
         return generate(msg.job || {}, msg.description || null);
       case 'SYNC':
-        await chrome.storage.local.set({ watch: msg.watch || [], hidden: msg.hidden || [], dataBase: msg.dataBase, siteUrl: msg.siteUrl });
+        if (![msg.watch, msg.hidden].every(list => Array.isArray(list) && list.every(x => typeof x === 'string'))) return { ok: false };
+        await chrome.storage.local.set({ watch: msg.watch, hidden: msg.hidden, siteUrl: SITE });
+        await chrome.storage.local.remove('dataBase');
         await ensureAlarm();
         return { ok: true };
       case 'OPEN_OPTIONS':
@@ -158,7 +146,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       default:
         return { ok: false, reason: 'unknown-message' };
     }
-  })().then(sendResponse, (error) => sendResponse({ ok: false, reason: String(error?.message || error) }));
+  })().then(sendResponse, () => sendResponse({ ok: false, reason: 'extension-error' }));
   return true;
 });
 
@@ -182,12 +170,12 @@ async function ensureAlarm() {
 
 async function poll({ manual = false } = {}) {
   const settings = await getSettings();
-  const local = await chrome.storage.local.get(['dataBase', 'siteUrl', 'watch', 'hidden', 'seenIds', 'initialized']);
-  if (!local.dataBase) return { ok: false, reason: 'Open your tracker once so the extension knows where its data lives.' };
+  const local = await chrome.storage.local.get(['siteUrl', 'watch', 'hidden', 'seenIds', 'initialized']);
+  if (local.siteUrl !== SITE) return { ok: false, reason: 'Open your tracker once to connect notifications.' };
   if (!settings.notifications && !manual) return { ok: true, skipped: true };
 
   const bucket = Math.floor(Date.now() / 60000);
-  const res = await fetch(`${local.dataBase.replace(/\/$/, '')}/jobs.json?t=${bucket}`, { cache: 'no-store' });
+  const res = await fetch(`${FEED}/jobs.json?t=${bucket}`, { cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' });
   if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
   const data = await res.json();
 
@@ -201,7 +189,9 @@ async function poll({ manual = false } = {}) {
   await chrome.storage.local.set({ seenIds: candidates.map((j) => j.id).slice(0, 8000), initialized: true, lastPollAt: Date.now(), lastScanAt: data.generatedAt });
 
   if (settings.notifications && fresh.length) {
-    if (fresh.length <= 3) {
+    if (!settings.showPreviews) {
+      notify('summary', 'early.', `${fresh.length} new internship${fresh.length === 1 ? '' : 's'} for you. Open the tracker to view.`);
+    } else if (fresh.length <= 3) {
       for (const j of fresh) {
         notify(`job|${j.id}`, `${j.company}${watch.has(j.company) ? ' ★' : ''}`, j.title, { contextMessage: (j.locations || []).slice(0, 2).join(' / ') });
       }
@@ -217,7 +207,7 @@ async function poll({ manual = false } = {}) {
 
 async function openTracker(hash = '') {
   const { siteUrl } = await chrome.storage.local.get('siteUrl');
-  if (!siteUrl) return;
+  if (siteUrl !== SITE) return;
   const target = siteUrl + hash;
   const [existing] = await chrome.tabs.query({ url: `${siteUrl}*` });
   if (existing) {

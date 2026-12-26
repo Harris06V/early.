@@ -20,7 +20,8 @@ export function isRelevant(job, prefs) {
 /** Validates and classifies a raw adapter posting. Returns null for anything out of scope. */
 export function normalizePosting(posting, source, companies, prefs) {
   const title = String(posting.title || '').replace(/\s+/g, ' ').trim();
-  if (!title || !posting.url || !posting.id) return null;
+  const url = cleanUrl(posting.url);
+  if (!title || !url || !posting.id) return null;
   const intern = isInternship(title) || (posting.internHint && !SENIOR.test(title));
   if (!intern || !isSoftwareRole(title, posting.hint)) return null;
   if (!prefs.includePhD && isPhD(title, posting.degrees)) return null;
@@ -37,7 +38,7 @@ export function normalizePosting(posting, source, companies, prefs) {
     tier: company.tier,
     domain: company.domain,
     title,
-    url: cleanUrl(posting.url),
+    url,
     locations,
     regions,
     terms: sortTerms(posting.terms?.length ? posting.terms : detectTerms(title, description || '')),

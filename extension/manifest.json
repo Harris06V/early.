@@ -2,11 +2,11 @@
   "manifest_version": 3,
   "name": "early. companion",
   "short_name": "early.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "One-click cover letters in your own ChatGPT conversation, plus instant alerts for new internships from your early. tracker.",
   "minimum_chrome_version": "116",
-  "permissions": ["tabs", "scripting", "storage", "alarms", "notifications", "contextMenus", "activeTab", "clipboardWrite"],
-  "host_permissions": ["<all_urls>"],
+  "permissions": ["scripting", "storage", "alarms", "notifications", "contextMenus", "activeTab"],
+  "host_permissions": ["https://chatgpt.com/*", "https://raw.githubusercontent.com/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [
     {

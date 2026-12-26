@@ -1,8 +1,10 @@
 // Functions injected into pages via chrome.scripting.executeScript. Each must be fully
 // self-contained: they are serialized and run in the target page, not in the worker.
 
-/** Runs in the ChatGPT tab (MAIN world). Puts text in the composer without sending it. */
-export async function fillComposer(text) {
+/** Runs in Chrome's isolated world. Only fill the configured conversation. */
+export async function fillComposer(text, expected) {
+  const matches = () => location.origin === 'https://chatgpt.com' && location.origin + location.pathname.replace(/\/$/, '') === expected;
+  if (!matches()) return { ok: false, reason: 'wrong-conversation' };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const selectors = ['#prompt-textarea', 'div.ProseMirror[contenteditable="true"]', '[contenteditable="true"][data-virtualkeyboard]', 'textarea[name="prompt-textarea"]', 'form textarea'];
   const visible = (el) => el && el.getClientRects().length > 0;
@@ -25,6 +27,8 @@ export async function fillComposer(text) {
   const current = () => normalize(el.tagName === 'TEXTAREA' ? el.value : el.innerText);
   const done = () => current().includes(probe) && current().includes(tail);
 
+  if (!matches()) return { ok: false, reason: 'wrong-conversation' };
+  if (current()) return { ok: false, reason: 'draft-present' };
   el.focus();
   if (el.tagName === 'TEXTAREA') {
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
@@ -33,20 +37,21 @@ export async function fillComposer(text) {
     return { ok: done(), method: 'textarea' };
   }
 
-  // Replace any stale draft, then paste: ProseMirror turns pasted plain text into proper paragraphs.
-  document.execCommand('selectAll', false);
-  document.execCommand('delete', false);
+  // ProseMirror turns pasted plain text into proper paragraphs.
   try {
     const data = new DataTransfer();
     data.setData('text/plain', text);
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
   } catch {}
   await sleep(400);
+  if (!matches() || !el.isConnected) return { ok: false, reason: 'conversation-changed' };
   if (done()) return { ok: true, method: 'paste' };
 
+  el.focus();
   document.execCommand('selectAll', false);
   document.execCommand('insertText', false, text);
   await sleep(200);
+  if (!matches() || !el.isConnected) return { ok: false, reason: 'conversation-changed' };
   if (done()) return { ok: true, method: 'insertText' };
 
   el.innerHTML = '';
@@ -60,20 +65,16 @@ export async function fillComposer(text) {
   return done() ? { ok: true, method: 'dom' } : { ok: false, reason: 'insert-failed' };
 }
 
-/** Runs in the job posting tab. Returns the posting text (or the user's selection). */
+/** Return only recognized posting text from a tab explicitly selected by the user. */
 export async function extractPostingText(maxChars) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const selection = String(window.getSelection?.() || '').trim();
-  if (selection.length > 200) return { text: selection.slice(0, maxChars), title: document.title };
-
   const selectors = [
     '[data-automation-id="jobPostingDescription"]',
-    '.job__description', '#content .body', '#content',
+    '.job__description',
     '.posting-page .section-wrapper', '.posting-page',
     '[class*="_descriptionText"]', '[class*="descriptionText"]',
     '[class*="job-description"]', '[class*="jobDescription"]', '[class*="JobDescription"]',
     '[data-testid*="description" i]', '#job-details', '.jobs-description',
-    'article', 'main', '[role="main"]',
   ];
   const pick = () => {
     for (const s of selectors) {
@@ -89,25 +90,7 @@ export async function extractPostingText(maxChars) {
     await sleep(500);
     text = pick();
   }
-  text ||= document.body?.innerText?.trim() || '';
+  text ||= '';
   text = text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n');
   return { text: text.length > 200 ? text.slice(0, maxChars) : null, title: document.title };
-}
-
-/** Runs in the ChatGPT tab (isolated world, where clipboardWrite applies). Fallback when filling fails. */
-export async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
-  }
 }

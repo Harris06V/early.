@@ -287,13 +287,13 @@ export function drawerHtml(job, { description, loadingDescription, extension, no
     <div class="track">
       ${app ? `<div class="track-row"><span>Applied ${esc(formatDate(app.appliedAt, true))}</span>
         <select class="status-select" data-action="status">${APPLICATION_STATUSES.map(([id, label]) => `<option value="${id}"${app.status === id ? ' selected' : ''}>${label}</option>`).join('')}<option value="__remove">Remove from applications</option></select></div>
-        <textarea data-action="notes" placeholder="Notes: referral, recruiter, OA date…">${esc(app.notes || '')}</textarea>`
+        <textarea data-action="notes" autocomplete="off" spellcheck="false" placeholder="Notes: referral, recruiter, OA date…">${esc(app.notes || '')}</textarea>`
       : `<div class="track-row"><span style="color:var(--text-3)">Track this application</span><button class="btn sm" data-action="mark-applied">Mark applied</button></div>`}
     </div>
-    <div class="section-title"><span>Job description</span>${extension ? '' : '<span style="text-transform:none;letter-spacing:0">Extension not detected · copy &amp; open fallback</span>'}</div>
+    <div class="section-title"><span>Job description</span>${extension ? '' : '<span style="text-transform:none;letter-spacing:0">Manual prompt preview</span>'}</div>
     ${loadingDescription ? '<div class="skeleton"></div><div class="skeleton" style="width:85%"></div><div class="skeleton" style="width:70%"></div>'
       : description ? `<div class="description">${esc(description)}</div>`
-      : `<div class="description muted">This source doesn't publish a machine-readable description. ${extension ? 'The extension will capture it from the posting page when you generate a cover letter.' : 'Open the posting to read it; the cover letter prompt will include the link.'}</div>`}
+        : `<div class="description muted">The prompt will include a link to the posting. ${extension ? 'For the full description, open the posting and use the extension on that page.' : 'Open the posting to read it.'}</div>`}
     <p style="margin-top:28px"><button class="link${hidden ? '' : ' danger'}" data-action="hide">${hidden ? 'Unhide this role' : 'Not interested: hide this role'}</button></p>
   </div>`;
 }

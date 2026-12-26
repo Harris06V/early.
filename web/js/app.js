@@ -1,7 +1,7 @@
 import { esc, ageLabel, timeAgo, logo, locationSummary } from './format.js';
 import { state, save, toggleSaved, setApplication, toggleHidden, toggleWatch, exportData, importData, resetData, DEFAULT_PROMPT_PREFIX } from './store.js';
-import { fetchJobs, loadDescription, repoInfo, dataBase } from './data.js';
-import { initBridge, generateCoverLetter, extensionInfo, onExtensionChange, syncToExtension, openChatGPT } from './coverletter.js';
+import { fetchJobs, loadDescription, repoInfo, dataBase, publicDataBase } from './data.js';
+import { initBridge, generateCoverLetter, extensionInfo, onExtensionChange, syncToExtension, openChatGPT, conversationUrl } from './coverletter.js';
 import { discoverHtml, savedHtml, applicationsHtml, companiesHtml, drawerHtml, isForYou, rowHtml } from './views.js';
 import { initSync, bindSync, syncControls, disconnect } from './sync.js';
 
@@ -27,6 +27,8 @@ const ui = {
 // "New since last visit" compares against the previous session's timestamp.
 const lastVisit = state.lastVisitAt;
 state.lastVisitAt = Date.now();
+state.settings.dataUrl = publicDataBase(state.settings.dataUrl);
+state.settings.chatgptUrl = conversationUrl(state.settings.chatgptUrl);
 save();
 
 /* ---------- Data ---------- */
@@ -72,8 +74,9 @@ function announce(fresh) {
   });
   if (state.settings.notifications && 'Notification' in window && Notification.permission === 'granted' && document.hidden) {
     const first = fresh[0];
-    const n = new Notification(fresh.length === 1 ? `${first.company}: ${first.title}` : `${fresh.length} new internships`, {
-      body: fresh.length === 1 ? locationSummary(first) : fresh.slice(0, 4).map((j) => `${j.company} · ${j.title}`).join('\n'),
+    const previews = state.settings.showPreviews;
+    const n = new Notification(previews && fresh.length === 1 ? `${first.company}: ${first.title}` : `${fresh.length} new internship${fresh.length === 1 ? '' : 's'} for you`, {
+      body: !previews ? 'Open early. to view.' : fresh.length === 1 ? locationSummary(first) : fresh.slice(0, 4).map((j) => `${j.company} · ${j.title}`).join('\n'),
       tag: 'early-new',
     });
     n.onclick = () => {
@@ -97,7 +100,7 @@ function render({ keepScroll = false } = {}) {
   for (const a of document.querySelectorAll('.tabs a')) a.classList.toggle('active', a.dataset.tab === ui.tab);
   $('[data-count="saved"]').textContent = Object.keys(state.saved).length || '';
   $('[data-count="applications"]').textContent = Object.keys(state.applications).length || '';
-  $('#avatar').textContent = (state.settings.initials || 'HV').slice(0, 2).toUpperCase();
+  $('#avatar').textContent = (state.settings.initials || '⚙').slice(0, 2).toUpperCase();
 
   if (!ui.data) {
     view.innerHTML = ui.loadError
@@ -250,13 +253,23 @@ async function coverLetter(job, button) {
   try {
     const result = await generateCoverLetter(job);
     if (result.mode === 'extension') {
-      toast(result.captured ? 'Captured the posting and filled ChatGPT. Review and press Enter.' : 'Ready in ChatGPT. Review and press Enter.');
-    } else if (result.ok) {
-      toast(result.chatgptOpened ? 'Prompt copied. Paste it into ChatGPT (Ctrl+V).' : 'Prompt copied to your clipboard.', result.chatgptOpened ? {} : { action: 'Open ChatGPT', onAction: openChatGPT });
+      toast('Ready in ChatGPT. Review and press Enter.');
     } else {
-      toast("Couldn't reach ChatGPT or the clipboard.", { action: 'Open ChatGPT', onAction: openChatGPT });
+      const reason = result.reason === 'draft-present' ? 'Your existing draft was left intact.' :
+        result.reason ? 'The extension could not fill ChatGPT. This preview uses the default instructions.' : '';
+      openSheet(`<h3>Review cover letter prompt</h3><p>${esc(reason)} Copy only what you want to share. Clipboard history may retain a copy.</p>
+        <div class="field"><textarea id="cover-preview" rows="10" autocomplete="off" spellcheck="false"></textarea></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" data-sheet-close>Close</button>
+        <button class="btn" id="cover-open">Open ChatGPT</button><button class="btn primary" id="cover-copy">Copy prompt</button></div>`);
+      $('#cover-preview').value = result.prompt;
+      $('[data-sheet-close]').onclick = closeSheet;
+      $('#cover-open').onclick = openChatGPT;
+      $('#cover-copy').onclick = async () => {
+        const preview = $('#cover-preview');
+        try { await navigator.clipboard.writeText(preview.value); toast('Prompt copied'); }
+        catch { preview.select(); toast('Use your browser’s Copy command.'); }
+      };
     }
-    if (!state.settings.chatgptUrl && !extensionInfo()) toast('Tip: set your ChatGPT conversation URL in Settings.', { action: 'Settings', onAction: openSettings });
   } finally {
     if (button) {
       button.disabled = false;
@@ -450,7 +463,7 @@ async function testCompanySource(name, ats, ref) {
   } else {
     try {
       const [url, titles] = endpoints[ats];
-      const res = await fetch(url);
+      const res = await fetch(url, { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' });
       if (!res.ok) throw new Error(`HTTP ${res.status}: board "${slug}" not found`);
       const list = titles(await res.json());
       const interns = list.filter((t) => /intern|co-?op|student/i.test(t));
@@ -529,14 +542,16 @@ function openSettings() {
       <div class="switch-row"><div><h4>Desktop notifications</h4><p class="hint" style="margin:4px 0 0">Alert me about new roles for me while this tab is open.</p></div>
         <label class="switch"><input type="checkbox" id="s-notify"${s.notifications ? ' checked' : ''}><span></span></label></div>
       ${notificationHint()}
+      <div class="switch-row"><div><h4>Show details in website alerts</h4><p class="hint" style="margin:4px 0 0">Company and role names may appear on your lock screen.</p></div>
+        <label class="switch"><input type="checkbox" id="s-previews"${s.showPreviews ? ' checked' : ''}><span></span></label></div>
     </div>
     <div class="sheet-section">
       <h4>Cover letters</h4>
-      <span class="ext-status"><span class="status-dot" style="background:${ext ? 'var(--fresh)' : 'var(--text-4)'};width:7px;height:7px;border-radius:50%;display:inline-block"></span>${ext ? `Extension connected (v${esc(ext.version)}). It fills your ChatGPT conversation directly.` : 'Extension not detected. Using copy &amp; open fallback.'}</span>
-      ${ext ? '<p class="hint" style="margin:0">These values are synced from the extension. Edit them in its settings so both stay in sync.</p>' : ''}
-      <div class="field"><label for="s-url">ChatGPT conversation URL</label><input id="s-url" placeholder="https://chatgpt.com/c/…" value="${esc(s.chatgptUrl)}"${ext ? ' readonly' : ''}></div>
-      <div class="field"><label for="s-prefix">Prompt prefix</label><textarea id="s-prefix" rows="4"${ext ? ' readonly' : ''}>${esc(s.promptPrefix)}</textarea></div>
-      ${ext ? '<div><button class="btn sm" id="s-ext-options">Open extension settings</button></div>' : ''}
+      ${ext ? `<p class="hint" style="margin:0">Extension connected (v${esc(ext.version)}). Manage your conversation and instructions in the extension.</p>
+        <div><button class="btn sm" id="s-ext-options">Open extension settings</button></div>` :
+        `<p class="hint" style="margin:0">Review and copy the prompt manually. These two fields are cleared when this page reloads.</p>
+        <div class="field"><label for="s-url">ChatGPT conversation URL</label><input id="s-url" autocomplete="off" spellcheck="false" placeholder="https://chatgpt.com/c/…" value="${esc(s.chatgptUrl)}"></div>
+        <div class="field"><label for="s-prefix">Prompt prefix</label><textarea id="s-prefix" rows="4" autocomplete="off" spellcheck="false">${esc(s.promptPrefix)}</textarea></div>`}
     </div>
     <div class="sheet-section">
       <h4>Your data</h4>
@@ -546,7 +561,7 @@ function openSettings() {
         <label class="btn sm" style="cursor:pointer">Import<input type="file" id="s-import" accept="application/json" hidden></label>
         <button class="btn sm ghost" id="s-reset" style="color:var(--danger)">Reset this browser</button>
       </div>
-      <div class="field"><label for="s-data">Data source (advanced)</label><input id="s-data" placeholder="${esc(dataBase())}" value="${esc(s.dataUrl)}"></div>
+      <div class="field"><label for="s-data">Public data folder (this site or raw.githubusercontent.com)</label><input id="s-data" autocomplete="off" spellcheck="false" placeholder="${esc(dataBase())}" value="${esc(s.dataUrl)}"></div>
     </div>
     <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:6px">
       <button class="btn ghost" data-sheet-close>Cancel</button><button class="btn primary" id="s-save">Save</button>
@@ -556,6 +571,7 @@ function openSettings() {
   bindSync();
   $('#s-ext-options')?.addEventListener('click', () => window.postMessage({ source: 'early-tracker', type: 'OPEN_OPTIONS' }, location.origin));
   $('#s-export').onclick = () => {
+    if (!confirm('Save an unencrypted file including your application notes? Keep this file out of public folders.')) return;
     const blob = new Blob([exportData()], { type: 'application/json' });
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `early-backup-${new Date().toISOString().slice(0, 10)}.json` });
     a.click();
@@ -585,13 +601,18 @@ function openSettings() {
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') toast('Notifications are blocked in your browser settings.');
     }
-    const dataChanged = $('#s-data').value.trim() !== s.dataUrl;
+    const source = $('#s-data').value.trim();
+    if (source && !publicDataBase(source)) return toast('Use a public data folder on this site or raw.githubusercontent.com without credentials or query parameters.');
+    const chat = $('#s-url')?.value.trim() || '';
+    if (chat && !conversationUrl(chat)) return toast('Enter a ChatGPT conversation URL containing /c/.');
+    const dataChanged = publicDataBase(source) !== s.dataUrl;
     Object.assign(s, {
-      initials: $('#s-initials').value.trim() || 'HV',
+      initials: $('#s-initials').value.trim(),
       notifications: wantsNotify,
-      chatgptUrl: $('#s-url').value.trim(),
-      promptPrefix: $('#s-prefix').value.trim() || DEFAULT_PROMPT_PREFIX,
-      dataUrl: $('#s-data').value.trim(),
+      showPreviews: $('#s-previews').checked,
+      chatgptUrl: conversationUrl(chat),
+      promptPrefix: $('#s-prefix')?.value.trim() || DEFAULT_PROMPT_PREFIX,
+      dataUrl: publicDataBase(source),
     });
     save();
     closeSheet();

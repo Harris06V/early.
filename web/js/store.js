@@ -19,7 +19,7 @@ const defaults = () => ({
   watch: [],
   lastVisitAt: 0,
   filters: { view: 'foryou', terms: [], regions: [], specs: [], posted: 'any', tier: 'any', hideApplied: false, coopOnly: false, showClosed: false, sort: 'discovered' },
-  settings: { initials: 'HV', notifications: false, chatgptUrl: '', promptPrefix: DEFAULT_PROMPT_PREFIX, dataUrl: '' },
+  settings: { initials: '', notifications: false, showPreviews: false, chatgptUrl: '', promptPrefix: DEFAULT_PROMPT_PREFIX, dataUrl: '' },
 });
 
 function load() {
@@ -42,15 +42,21 @@ export function onTabUpdate(fn) {
     const latest = load();
     const changed = JSON.stringify(records(latest)) !== JSON.stringify(records(state));
     if (!changed) return;
-    Object.assign(state, { revisions: {} }, latest);
+    Object.assign(state, { revisions: {} }, latest, { settings: state.settings });
     previous = structuredClone(entries(state));
     fn();
   });
 }
 
+// Keep the no-extension cover letter fallback in memory for this page only.
+function persist(data) {
+  const { initials, notifications, showPreviews, dataUrl } = data.settings;
+  localStorage.setItem(KEY, JSON.stringify({ ...data, settings: { initials, notifications, showPreviews, dataUrl } }));
+}
+
 export function save() {
   previous = track(state, previous);
-  localStorage.setItem(KEY, JSON.stringify(state));
+  persist(state);
   for (const fn of listeners) fn();
 }
 
@@ -59,7 +65,7 @@ export function applyRecords(data) {
   const combined = merge(current, data);
   if (JSON.stringify(merge(current, {})) === JSON.stringify(combined)) return false;
   const patch = materialize(combined);
-  localStorage.setItem(KEY, JSON.stringify({ ...state, ...patch }));
+  persist({ ...state, ...patch });
   Object.assign(state, patch);
   previous = structuredClone(entries(state));
   return true;

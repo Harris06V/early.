@@ -14,14 +14,14 @@
 
       <section>
         <label for="url">ChatGPT conversation URL</label>
-        <input id="url" type="url" placeholder="https://chatgpt.com/c/…" spellcheck="false" />
+        <input id="url" type="url" placeholder="https://chatgpt.com/c/…" autocomplete="off" spellcheck="false" />
         <p class="hint">The conversation that already has your resume and cover letter instructions. If it's open in any tab it gets focused; otherwise it opens.</p>
       </section>
 
       <section>
         <label for="prefix">Prompt prefix</label>
-        <textarea id="prefix" rows="5"></textarea>
-        <p class="hint">Sent before the posting details (company, role, location, link, full description).</p>
+        <textarea id="prefix" rows="5" autocomplete="off" spellcheck="false"></textarea>
+        <p class="hint">The conversation link and prefix stay in this extension on this device. Generating a letter puts the prefix and posting in the ChatGPT composer, where ChatGPT can access them.</p>
       </section>
 
       <section class="row">
@@ -30,6 +30,13 @@
           <p class="hint">Checks your tracker's data every few minutes and alerts you about new roles that match "For you" or companies you watch.</p>
         </div>
         <label class="switch"><input id="notify" type="checkbox" /><span></span></label>
+      </section>
+      <section class="row">
+        <div>
+          <label for="previews" class="inline">Show notification details</label>
+          <p class="hint">Display companies, roles and locations in desktop alerts. These may appear on your lock screen.</p>
+        </div>
+        <label class="switch"><input id="previews" type="checkbox" /><span></span></label>
       </section>
 
       <div class="actions">

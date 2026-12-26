@@ -14,7 +14,9 @@ export async function notify(jobs, { siteUrl, log, env = process.env }) {
   // Keep webhook URLs and private topic names out of public Actions logs.
   async function send(channel, url, body) {
     try {
-      await fetchText(url, { method: 'POST', body, accept: '*/*', timeoutMs: 8000, retries: 1 });
+      const target = new URL(url);
+      if (target.protocol !== 'https:' || target.username || target.password) throw Error('Invalid notification endpoint');
+      await fetchText(url, { method: 'POST', body, redirect: 'error', accept: '*/*', timeoutMs: 8000, retries: 1 });
     } catch (error) {
       log(`::warning::${channel} delivery failed (${error.status || 'network error'})`);
     }

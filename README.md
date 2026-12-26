@@ -6,7 +6,7 @@ A personal software engineering internship tracker for Canada and the US, with a
 
 - **Scanner** (`scraper/`): polls company job boards directly (Greenhouse, Lever, Ashby, Workday, SuccessFactors, Amazon, Google Canada, Apple Canada, Eightfold, Recruitee and SmartRecruiters) plus the Simplify community feed and LinkedIn's public job search. Postings are classified, deduplicated, timestamped and published to the `data` branch.
 - **Site** (`web/`): a static page on GitHub Pages that reads that data. Filter by term, location, and focus; save roles; track applications. Personal data stays in your browser unless you opt into file sync or export it.
-- **Extension** (`extension/`): "Generate cover letter" focuses your ChatGPT conversation and fills the message box with the job posting. You review and send it yourself. It also sends desktop alerts for new roles.
+- **Extension** (`extension/`): "Generate cover letter" focuses your configured ChatGPT conversation and fills an empty composer. You review and send it yourself. It also sends desktop alerts for new roles.
 
 "For you" means any company in the GTA, Ontario, or remote in Canada, plus top tech companies anywhere in Canada or the US. Rules are in `config/preferences.json`; companies and tiers are in `config/companies.json`.
 
@@ -31,7 +31,13 @@ The file contains saved roles, applications including notes, hidden roles, watch
 
 The browser encrypts the file with AES-256-GCM, using a fresh IV per write and a key derived with PBKDF2-SHA-256 (600,000 iterations, random 16-byte salt). The browser keeps a non-exportable key and the file handle in IndexedDB. Local tracker data remains readable in this browser. Trust the code running on this origin, including other pages sharing the same GitHub Pages hostname. **Disconnect** forgets the link and key; **Reset this browser** also removes local tracker data. Neither deletes the file. To remove it everywhere, disconnect all browsers and delete the file and its cloud backups.
 
-The extension bridge is restricted to `https://harris06v.github.io/early./`. Forks need to set their own trusted URL in `extension/manifest.json`.
+## Privacy and browser permissions
+
+- Reload the unpacked extension after updating it, then refresh the tracker. Version 1.2 moves old Chrome Sync settings to extension-local storage and removes the synced copy. Other devices may need their conversation link and prompt set again. The extension keeps its settings separate from the website. Without the extension, cover letter preferences last until the page reloads.
+- The companion reads a posting tab only after you click its toolbar button or context menu. If it cannot identify a job description, select the desired text and use the selection menu. A tracker role without a description uses its public link. ChatGPT can access text placed in the composer, even before submission. The manual preview only uses the clipboard after **Copy prompt**.
+- Website and extension alerts hide role details by default. Enable previews separately in each settings screen if desired. Optional Discord and ntfy integrations send job details to their respective services. Keep topics and webhook URLs private.
+- The public feed contains job postings, matching rules and source health. GitHub can see requests for the site, feed and individual job descriptions. The site uses system fonts and local employer initials. Browser data remains accessible to someone using the same unlocked profile.
+- The extension is restricted to `https://harris06v.github.io/early./`. Forks need to update `extension/manifest.json`, `extension/bridge.js` and the trusted site and feed constants in `extension/privacy.js`. The website's optional custom data source must be a public folder on the same origin or `raw.githubusercontent.com`.
 
 ## Scan timing
 

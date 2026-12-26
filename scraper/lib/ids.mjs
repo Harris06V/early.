@@ -1,15 +1,22 @@
 import { companyKey } from './companies.mjs';
 
 const TRACKING_PARAMS = /^(utm_[a-z]+|ref|source|src|gh_src|lever-source|lever-origin|trk|refid|ccuid|iis|iisn)$/i;
+const PRIVATE_PARAMS = /^(?:.*[_-])?(?:token|accessToken|auth|authorization|password|passcode|secret|apiKey|api_key|session|sessionid|email|signature|sig|credential|jwt)$/i;
 
 export function cleanUrl(raw) {
   try {
     const url = new URL(raw);
-    for (const key of [...url.searchParams.keys()]) if (TRACKING_PARAMS.test(key)) url.searchParams.delete(key);
+    if (url.username || url.password || !/^https?:$/.test(url.protocol)) return '';
+    url.protocol = 'https:';
+    for (const key of [...url.searchParams.keys()]) {
+      // Greenhouse uses a numeric "token" as a public posting ID.
+      if (key === 'token' && url.hostname.endsWith('.greenhouse.io') && url.searchParams.getAll(key).every(v => /^\d+$/.test(v))) continue;
+      if (TRACKING_PARAMS.test(key) || PRIVATE_PARAMS.test(key)) url.searchParams.delete(key);
+    }
     url.hash = '';
     return url.toString();
   } catch {
-    return raw;
+    return '';
   }
 }
 
