@@ -13,6 +13,11 @@ const SENIOR = /\b(senior|sr\.?|staff|principal|manager|director|head of|new gra
 const AGGREGATORS = new Set(['simplify', 'linkedin']);
 export const sourceRank = (ats) => (AGGREGATORS.has(ats) ? 1 : 3);
 
+/** Employer systems that publish no posting date, so any date on their jobs came from a feed. */
+const UNDATED = new Set(['lever', 'google', 'rippling']);
+const isEmployer = (ats) => sourceRank(ats) > 1;
+const postedFrom = (job) => job.postedFrom ?? (isEmployer(job.primary) && !UNDATED.has(job.primary) ? 'employer' : 'feed');
+
 export function isRelevant(job, prefs) {
   if (job.regions.some((r) => prefs.homeRegions.includes(r))) return true;
   return Boolean(job.tier && prefs.relocateTiers.includes(job.tier) && job.regions.some((r) => prefs.relocateRegions.includes(r)));
@@ -111,6 +116,7 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
       coop: c.coop,
       postedAt: c.postedAt,
       postedPrecise: c.postedPrecise,
+      ...(c.postedAt ? { postedFrom: isEmployer(source.ats) ? 'employer' : 'feed' } : {}),
       ...(c.pay ? { pay: c.pay } : {}),
       discoveredAt: now,
       // Discovery time is when we first saw it, backdated to the publish time when the source reports it precisely.
@@ -154,10 +160,13 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
     job.duration ||= c.duration;
     if (c.pay && (rank >= previousRank || !job.pay)) job.pay = c.pay;
     // A community feed can timestamp its own submission weeks after the employer posted.
-    if (c.postedAt && (!job.postedAt || rank > previousRank ||
-        (rank === previousRank && c.postedPrecise && (!job.postedPrecise || c.postedAt < job.postedAt)))) {
+    const from = isEmployer(source.ats) ? 'employer' : 'feed';
+    const current = postedFrom(job);
+    if (c.postedAt && (!job.postedAt || (from === 'employer' && current === 'feed') ||
+        (from === current && c.postedPrecise && (!job.postedPrecise || c.postedAt < job.postedAt)))) {
       job.postedAt = c.postedAt;
       job.postedPrecise = c.postedPrecise;
+      job.postedFrom = from;
       if (now - c.postedAt > STALE_MS && created.includes(job)) job.baseline = true;
     }
     job.lastSeenAt = now;
@@ -248,6 +257,7 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
         const company = companies.resolve(job.company);
         Object.assign(job, { tier: company.tier, domain: company.domain, regions: classifyLocations(job.locations), spec: specialization(job.title) });
         job.relevant = isRelevant(job, prefs);
+        if (job.postedAt) job.postedFrom = postedFrom(job);
       }
     },
 
