@@ -7,14 +7,14 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 5173);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webp': 'image/webp' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png' };
 
 createServer(async (req, res) => {
   try {
     if (![`localhost:${PORT}`, `127.0.0.1:${PORT}`].includes(req.headers.host)) return res.writeHead(403).end();
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     const data = /^\/data\/(?:jobs|desc\/[\w-]+)\.json$/.test(path);
-    if (!data && !/^\/(?:index\.html|robots\.txt|styles\.css|logos\.(?:css|webp)|js\/[\w-]+\.js)?$/.test(path)) return res.writeHead(404).end();
+    if (!data && !/^\/(?:index\.html|robots\.txt|styles\.css|favicon\.png|logo\.png|logos\.(?:css|webp)|js\/[\w-]+\.js)?$/.test(path)) return res.writeHead(404).end();
     const base = join(ROOT, data ? 'data' : 'web');
     const target = await realpath(join(base, data ? path.slice(6) : path.slice(1) || 'index.html'));
     if (!target.startsWith(base + sep)) return res.writeHead(403).end();

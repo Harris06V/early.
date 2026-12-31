@@ -29,7 +29,7 @@ jobs:
       - name: Stage only public website assets
         run: |
           mkdir -p public/js
-          cp web/index.html web/styles.css web/logos.css web/logos.webp web/robots.txt public/
+          cp web/index.html web/styles.css web/favicon.png web/logo.png web/logos.css web/logos.webp web/robots.txt public/
           cp web/js/*.js public/js/
       - uses: actions/upload-pages-artifact@v3
         with:
