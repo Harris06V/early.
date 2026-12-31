@@ -151,3 +151,14 @@ test('a direct posting corrects late feed dates without losing a saved ID or a T
   assert.ok(jobs[0].regions.includes('gta'));
   assert.equal(notifiable.length, 0);
 });
+
+test('an interrupted scan adds postings without closing the ones it did not reach', () => {
+  const state = {};
+  let jobs = [];
+  for (const [now, list, partial] of [[1, [posting()], false], [2, [posting({ id: 'gh:2', title: 'Data Intern' })], true], [3, [], true], [4, [], true]]) {
+    const store = createStore({ jobs, state, prefs, companies, now });
+    store.ingest(gh, list, { partial });
+    jobs = store.finalize(new Set([gh.id])).jobs;
+  }
+  assert.deepEqual(jobs.map((j) => j.status), ['open', 'open']);
+});

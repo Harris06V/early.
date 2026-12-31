@@ -12,19 +12,21 @@ import { fetchSmartRecruiters } from './smartrecruiters.mjs';
 import { fetchApple, fetchGoogle } from './canada.mjs';
 
 /**
- * lane: sources in the same lane run sequentially (Workday shares one per-IP rate limit).
+ * lane: sources in the same lane run sequentially, and one that answers 429 gets another turn once the lane is done.
+ * lanes: split a lane into this many parallel ones. A host always stays in the same one.
+ * sharedHost: every board in the lane lives on one host, so a 429 applies to all of them.
  * holdDays: the source only lists recent postings, so a job it stops listing isn't closed until it has been unseen this long.
  */
 export const ADAPTERS = {
   apple: { fetch: fetchApple, everyMinutes: 15, lane: null, label: 'Apple Jobs Canada' },
   google: { fetch: fetchGoogle, everyMinutes: 15, lane: null, label: 'Google Careers Canada' },
-  smartrecruiters: { fetch: fetchSmartRecruiters, everyMinutes: 15, lane: 'smartrecruiters', label: 'SmartRecruiters' },
-  eightfold: { fetch: fetchEightfold, everyMinutes: 15, lane: null, label: 'Eightfold' },
+  smartrecruiters: { fetch: fetchSmartRecruiters, everyMinutes: 15, lane: 'smartrecruiters', sharedHost: true, label: 'SmartRecruiters' },
+  eightfold: { fetch: fetchEightfold, everyMinutes: 15, lane: 'eightfold', label: 'Eightfold' },
   recruitee: { fetch: fetchRecruitee, everyMinutes: 15, lane: null, label: 'Recruitee' },
   greenhouse: { fetch: fetchGreenhouse, everyMinutes: 0, lane: null, label: 'Greenhouse' },
   lever: { fetch: fetchLever, everyMinutes: 0, lane: null, label: 'Lever' },
   ashby: { fetch: fetchAshby, everyMinutes: 0, lane: null, label: 'Ashby' },
-  workday: { fetch: fetchWorkday, everyMinutes: 15, lane: 'workday', label: 'Workday' },
+  workday: { fetch: fetchWorkday, everyMinutes: 15, lane: 'workday', lanes: 3, label: 'Workday' },
   successfactors: { fetch: fetchSuccessFactors, everyMinutes: 10, lane: null, label: 'SuccessFactors' },
   amazon: { fetch: fetchAmazon, everyMinutes: 10, lane: null, label: 'Amazon Jobs' },
   simplify: { fetch: fetchSimplify, everyMinutes: 0, lane: null, label: 'Simplify (community)' },

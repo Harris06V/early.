@@ -179,7 +179,8 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
     descriptions,
     created,
 
-    ingest(source, postings, { baseline = false } = {}) {
+    /** partial: the source was interrupted, so postings missing from this batch prove nothing. */
+    ingest(source, postings, { baseline = false, partial = false } = {}) {
       const touched = new Set();
       const holdMs = (source.adapter?.holdDays || 0) * DAY;
       const sightings = holdMs ? (state.sightings[source.id] ??= {}) : null;
@@ -196,6 +197,7 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
         if (sightings) sightings[job.id] = now;
         touched.add(job.id);
       }
+      if (partial) return;
       for (const [jobId, seenBy] of Object.entries(state.seen)) {
         if (seenBy[source.id] === undefined || touched.has(jobId)) continue;
         if (sightings && now - (sightings[jobId] ?? 0) < holdMs) continue;
@@ -235,12 +237,13 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
         lastError: null,
         consecutiveFailures: 0,
         throttledUntil: null,
+        challenged: false,
         count,
         durationMs,
       };
     },
 
-    markFailure(source, error) {
+    markFailure(source, error, { partialCount = null } = {}) {
       const prev = state.sources[source.id] || {};
       const throttled = error?.status === 429;
       state.sources[source.id] = {
@@ -248,7 +251,9 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
         lastAttemptAt: now,
         lastError: String(error?.message || error).slice(0, 300),
         consecutiveFailures: (prev.consecutiveFailures || 0) + 1,
-        throttledUntil: throttled ? now + Math.max(error.retryAfterMs || 0, 30 * 60000) : null,
+        throttledUntil: throttled ? now + Math.max(error.retryAfterMs || 0, 20 * 60000) : null,
+        challenged: Boolean(error?.challenged),
+        ...(partialCount === null ? {} : { partialAt: now, count: Math.max(partialCount, prev.count || 0) }),
       };
     },
 

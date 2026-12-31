@@ -136,7 +136,9 @@ function rerenderKeepingFocus() {
 }
 
 function sourceHealth(s, now = Date.now()) {
-  if (s.throttledUntil && s.throttledUntil > now) return ['warn', 'Rate limited'];
+  // Partly read boards still delivered their first pages, and bot checks are not quota limits.
+  if (s.lastError && s.partial) return ['warn', 'Partly read'];
+  if (s.throttledUntil && s.throttledUntil > now) return ['warn', s.challenged ? 'Bot check' : 'Rate limited'];
   if (!s.lastAttemptAt) return ['warn', 'Pending'];
   if (!s.consecutiveFailures) return ['ok', 'Healthy'];
   return s.consecutiveFailures < 3 ? ['warn', 'Retrying'] : ['bad', 'Failing'];

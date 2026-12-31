@@ -3,8 +3,11 @@ import { isInternship, isSeniorTitle, isSoftwareRole } from '../lib/classify.mjs
 import { htmlToText } from '../lib/text.mjs';
 import { canonicalIdFromUrl } from '../lib/ids.mjs';
 
-// Workday rate-limits per IP; every request is paced and a 429 on search aborts the source.
+// Workday answers some automated requests with a bot check (HTTP 429). It strikes tenants at random rather
+// than after a fixed quota, so boards are read in as few requests as possible, finished pages are kept,
+// and the scanner comes back to an interrupted board later in the run instead of retrying in a burst.
 const PACE_MS = 1200;
+const RECHECK_MS = 4000;
 const PAGE_SIZE = 20;
 const MAX_PAGES = 5;
 const MAX_FACET_PAGES = 10;
@@ -31,6 +34,24 @@ export function studentFacets(facets = []) {
     for (const v of values) if (STUDENT_FACET.test(v.descriptor || '')) out.push({ param: facet.facetParameter, id: v.id, label: v.descriptor });
   }
   return out;
+}
+
+/**
+ * Filter that limits a board to Canada and the US. Global employers list thousands of roles abroad,
+ * and skipping those pages removes most of the requests a large board needs.
+ */
+export function countryFilter(facets = []) {
+  for (const facet of facets) {
+    const values = facet.values || [];
+    if (values[0]?.facetParameter) {
+      const nested = countryFilter(values);
+      if (Object.keys(nested).length) return nested;
+    } else if (/country/i.test(facet.facetParameter)) {
+      const ids = values.filter((v) => /^(canada|united states(?: of america)?)$/i.test(v.descriptor || '')).map((v) => v.id);
+      if (ids.length) return { [facet.facetParameter]: ids };
+    }
+  }
+  return {};
 }
 
 export function isWantedTitle(title, fromStudentFacet = false) {
@@ -91,8 +112,8 @@ async function request(host, site, path, { body, referer } = {}) {
     return await call();
   } catch (error) {
     // The first call after a cookie rotation is often rejected; one retry with the fresh jar fixes it.
-    if (error.status !== 429) throw error;
-    await sleep(PACE_MS);
+    if (error.status !== 429 || error.retryAfterMs > RECHECK_MS) throw error;
+    await sleep(RECHECK_MS);
     return call();
   }
 }
@@ -130,7 +151,17 @@ export async function fetchWorkday(source, ctx) {
   const target = parseWorkdayUrl(source.url);
   const { host, tenant, site } = target;
   const found = new Map();
-  const search = (body) => request(host, site, `/wday/cxs/${tenant}/${site}/jobs`, { body: { limit: PAGE_SIZE, ...body } });
+  const pages = ctx.checkpoint?.(source.id) ?? new Map();
+  let requests = 0;
+  // Pages already read survive an interruption, so a second attempt resumes where the first one stopped.
+  const search = async (body) => {
+    const key = JSON.stringify(body);
+    if (!pages.has(key)) {
+      if (requests++) await sleep(PACE_MS);
+      pages.set(key, await request(host, site, `/wday/cxs/${tenant}/${site}/jobs`, { body: { limit: PAGE_SIZE, ...body } }));
+    }
+    return pages.get(key);
+  };
   const collect = (postings, fromStudentFacet) => {
     for (const p of postings) {
       if (!p.externalPath || !isWantedTitle(p.title, fromStudentFacet)) continue;
@@ -139,10 +170,6 @@ export async function fetchWorkday(source, ctx) {
     }
   };
 
-  const overview = await search({ appliedFacets: {}, offset: 0, searchText: '' });
-  collect(overview.jobPostings || [], false);
-  await sleep(PACE_MS);
-  const facets = studentFacets(overview.facets);
   // Workday reports `total` on the first page only; later pages say 0.
   const paginate = async (maxPages, body, fromStudentFacet, firstPage) => {
     let total = firstPage?.total || 0;
@@ -151,23 +178,34 @@ export async function fetchWorkday(source, ctx) {
       const postings = data.jobPostings || [];
       total = data.total || total;
       collect(postings, fromStudentFacet);
-      await sleep(PACE_MS);
       if (postings.length < PAGE_SIZE || (page + 1) * PAGE_SIZE >= total) break;
     }
   };
 
-  for (const facet of facets) await paginate(MAX_FACET_PAGES, { appliedFacets: { [facet.param]: [facet.id] }, searchText: '' }, true);
+  let interrupted = null;
+  try {
+    const overview = await search({ appliedFacets: {}, offset: 0, searchText: '' });
+    collect(overview.jobPostings || [], false);
+    const country = countryFilter(overview.facets);
+    // Values of one facet are OR-ed by Workday, so several student categories cost one search.
+    const student = Map.groupBy(studentFacets(overview.facets), (f) => f.param);
+    for (const [param, values] of student) {
+      await paginate(MAX_FACET_PAGES, { appliedFacets: { ...country, [param]: values.map((v) => v.id) }, searchText: '' }, true);
+    }
 
-  // Small unfaceted boards (e.g. Sun Life Campus) can be read in full for the
-  // cost of keyword searches, including titles that only say "Student".
-  if (!facets.length && !source.queries && overview.total > 0 && overview.total <= 3 * PAGE_SIZE) {
-    await paginate(Math.ceil(overview.total / PAGE_SIZE), { appliedFacets: {}, searchText: '' }, false, overview);
-  } else {
-    const queries = source.queries || (facets.length ? ['intern', 'co-op'] : ['intern', 'co-op', 'student']);
-    for (const searchText of queries) await paginate(facets.length ? 1 : MAX_PAGES, { appliedFacets: {}, searchText }, false);
+    // Small unfaceted boards (e.g. Sun Life Campus) can be read in full for the
+    // cost of keyword searches, including titles that only say "Student".
+    if (!student.size && !source.queries && overview.total > 0 && overview.total <= 3 * PAGE_SIZE) {
+      await paginate(Math.ceil(overview.total / PAGE_SIZE), { appliedFacets: {}, searchText: '' }, false, overview);
+    } else {
+      const queries = source.queries || (student.size ? ['intern', 'co-op'] : ['intern', 'co-op', 'student']);
+      for (const searchText of queries) await paginate(student.size ? 1 : MAX_PAGES, { appliedFacets: country, searchText }, false);
+    }
+  } catch (error) {
+    if (error.status !== 429) throw error;
+    interrupted = error;
   }
-
-  let detailsBlocked = false;
+  let detailsBlocked = Boolean(interrupted);
   const out = [];
   for (const [externalPath, p] of found) {
     const url = `https://${host}/${site}${externalPath}`;
@@ -180,7 +218,7 @@ export async function fetchWorkday(source, ctx) {
       url,
       internHint: p.student,
       locations: known?.locations?.length ? known.locations : [listed].filter(Boolean),
-      postedAt: known?.postedAt ?? parsePostedOn(p.postedOn),
+      postedAt: known?.postedFrom === 'feed' ? parsePostedOn(p.postedOn) : known?.postedAt ?? parsePostedOn(p.postedOn),
     };
     // Full location lists and descriptions only exist on the detail endpoint; fetched once per posting.
     if (!detailsBlocked && (!known || !ctx.hasDescription(id))) {
@@ -199,5 +237,6 @@ export async function fetchWorkday(source, ctx) {
     }
     out.push(posting);
   }
+  if (interrupted) throw Object.assign(interrupted, { partial: out });
   return out;
 }

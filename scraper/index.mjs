@@ -7,12 +7,19 @@ import { loadCompanies } from './lib/companies.mjs';
 import { createStore, normalizePosting } from './lib/pipeline.mjs';
 import { createEnricher } from './lib/enrich.mjs';
 import { notify } from './lib/notify.mjs';
-import { mapPool } from './lib/http.mjs';
+import { mapPool, sleep } from './lib/http.mjs';
 import { safeFileId } from './lib/ids.mjs';
 import { buildSourceList } from './sources/index.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCHEMA_VERSION = 1;
+const MINUTE = 60000;
+/** Minutes into a scan at which each stage stops, so results always publish before the Actions timeout. */
+const STOP = { boards: 13, retries: 17 };
+/** Waits before going back to a board that answered 429. Bot checks usually clear within minutes. */
+const RETRY_WAITS = [2.5 * MINUTE, 4 * MINUTE];
+/** Requests in flight per job board system. */
+const PER_SYSTEM = 5;
 
 const { values: args } = parseArgs({
   options: {
@@ -56,48 +63,97 @@ async function main() {
   const state = readJson(join(outDir, 'state.json'), { version: SCHEMA_VERSION });
   const firstRun = !previous.jobs.length;
   const store = createStore({ jobs: previous.jobs, state, prefs, companies, now: started });
+  const past = (minutes) => Date.now() - started > minutes * MINUTE;
 
+  const checkpoints = new Map();
   const ctx = {
     prefs,
     log,
     known: (id) => store.get(id),
     hasDescription: (id) => Boolean(store.get(id)?.desc),
+    checkpoint: (id) => {
+      if (!checkpoints.has(id)) checkpoints.set(id, new Map());
+      return checkpoints.get(id);
+    },
   };
 
-  const due = sources.filter((s) => (!args.only || s.id.includes(args.only)) && isDue(s, state.sources?.[s.id], started));
+  /** Returns true when the source answered 429 and deserves another turn later in this scan. */
+  async function run(source, { retryable = false } = {}) {
+    const t0 = Date.now();
+    const baseline = !state.sources?.[source.id]?.initializedAt;
+    const ingest = (raw, options) => {
+      const postings = raw.map((p) => normalizePosting(p, source, companies, prefs)).filter(Boolean);
+      store.ingest(source, postings, { baseline, ...options });
+      return postings.length;
+    };
+    try {
+      const count = ingest(await source.adapter.fetch(source, ctx));
+      store.markSuccess(source, { count, durationMs: Date.now() - t0 });
+      log(`✓ ${source.id.padEnd(42)} ${String(count).padStart(4)} relevant-format postings  ${Date.now() - t0}ms${baseline ? '  (baseline)' : ''}`);
+      checkpoints.delete(source.id);
+    } catch (error) {
+      if (error.status === 429 && retryable) {
+        log(`… ${source.id.padEnd(42)} ${error.message}; trying again later in this scan`);
+        return true;
+      }
+      const partialCount = error.partial ? ingest(error.partial, { partial: true }) : null;
+      store.markFailure(source, error, { partialCount });
+      log(`✗ ${source.id.padEnd(42)} ${error.message}${partialCount ? ` (kept ${partialCount} postings already read)` : ''}`);
+    }
+    return false;
+  }
+
+  const wanted = (s) => (!args.only || s.id.includes(args.only)) && isDue(s, state.sources?.[s.id], started);
+  const due = sources.filter(wanted);
   log(`Scanning ${due.length}/${sources.length} sources`);
 
-  async function run(source) {
-    const t0 = Date.now();
-    try {
-      const raw = await source.adapter.fetch(source, ctx);
-      const postings = raw.map((p) => normalizePosting(p, source, companies, prefs)).filter(Boolean);
-      const baseline = !state.sources?.[source.id]?.initializedAt;
-      store.ingest(source, postings, { baseline });
-      store.markSuccess(source, { count: postings.length, durationMs: Date.now() - t0 });
-      log(`✓ ${source.id.padEnd(42)} ${String(postings.length).padStart(4)} relevant-format postings  ${Date.now() - t0}ms${baseline ? '  (baseline)' : ''}`);
-    } catch (error) {
-      store.markFailure(source, error);
-      log(`✗ ${source.id.padEnd(42)} ${error.message}`);
+  const lastSuccess = (s) => state.sources[s.id]?.lastSuccessAt || 0;
+  const laneOf = (s) => {
+    const { lane, lanes = 1 } = s.adapter;
+    if (lanes === 1) return lane;
+    const host = new URL(s.url).hostname;
+    return `${lane}-${[...host].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % lanes}`;
+  };
+
+  async function runLane(lane) {
+    // Boards that have gone longest without a full read go first.
+    lane.sort((a, b) => lastSuccess(a) - lastSuccess(b));
+    let queue = [];
+    let refusedAt = 0;
+    for (const [i, source] of lane.entries()) {
+      if (process.env.GITHUB_ACTIONS && past(STOP.boards)) {
+        log(`::warning::Deferring ${lane.length - i} ${source.adapter.lane} boards to the next scan, starting at ${source.id}`);
+        break;
+      }
+      if (refusedAt && source.adapter.sharedHost) queue.push({ source, at: refusedAt });
+      else if (await run(source, { retryable: true })) queue.push({ source, at: (refusedAt = Date.now()) });
+    }
+    for (const [i, wait] of RETRY_WAITS.entries()) {
+      const again = [];
+      for (const { source, at } of queue) {
+        const ready = at + wait;
+        const inTime = ready - started < STOP.retries * MINUTE;
+        if (inTime) await sleep(Math.max(0, ready - Date.now()));
+        // The last attempt records the outcome and keeps whatever pages were read.
+        const last = i === RETRY_WAITS.length - 1 || !inTime;
+        if (await run(source, { retryable: !last })) again.push({ source, at: Date.now() });
+      }
+      queue = again;
     }
   }
 
-  const parallel = due.filter((s) => !s.adapter.lane);
-  const lanes = Object.values(Object.groupBy(due.filter((s) => s.adapter.lane), (s) => s.adapter.lane));
+  const lanes = Object.values(Object.groupBy(due.filter((s) => s.adapter.lane), laneOf));
+  const systems = Object.values(Object.groupBy(due.filter((s) => !s.adapter.lane), (s) => s.ats));
   await Promise.all([
-    mapPool(parallel, 8, run),
-    ...lanes.map(async (lane) => {
-      // Leave room to publish even if slow boards consume most of the Actions timeout.
-      lane.sort((a, b) => (state.sources[a.id]?.lastAttemptAt || 0) - (state.sources[b.id]?.lastAttemptAt || 0));
-      for (const source of lane) {
-        if (process.env.GITHUB_ACTIONS && Date.now() - started > 16 * 60000) {
-          log(`::warning::Deferring ${source.id} and remaining ${source.adapter.lane} boards to the next scan`);
-          break;
-        }
-        await run(source);
-      }
-    }),
+    ...systems.map((group) => mapPool(group, PER_SYSTEM, (s) => run(s))),
+    ...lanes.map(runLane),
   ]);
+
+  // Pay detection improves over time, so re-read stored descriptions that have none yet.
+  for (const job of store.jobs()) {
+    const file = join(outDir, 'desc', `${safeFileId(job.id)}.json`);
+    if (job.desc && !job.pay && !store.descriptions.has(job.id) && existsSync(file)) store.refreshPay(job.id, readJson(file).text);
+  }
 
   // Fill in descriptions for aggregator-only postings (relevant first, newest first, bounded per run).
   store.refreshDerived();
@@ -118,12 +174,6 @@ async function main() {
   };
   await Promise.all([mapPool(otherPending, 6, apply), (async () => { for (const j of wdPending.slice(0, 10)) await apply(j); })()]);
 
-  // Pay detection improves over time, so re-read stored descriptions that have none yet.
-  for (const job of store.jobs()) {
-    const file = join(outDir, 'desc', `${safeFileId(job.id)}.json`);
-    if (job.desc && !job.pay && !store.descriptions.has(job.id) && existsSync(file)) store.refreshPay(job.id, readJson(file).text);
-  }
-
   const { jobs, created, notifiable: fresh, dropped } = store.finalize(new Set(sources.map((s) => s.id)));
 
   for (const [id, text] of store.descriptions) {
@@ -143,6 +193,8 @@ async function main() {
       lastError: info.lastError || null,
       consecutiveFailures: info.consecutiveFailures || 0,
       throttledUntil: info.throttledUntil || null,
+      ...(info.challenged ? { challenged: true } : {}),
+      ...(info.partialAt && info.partialAt === info.lastAttemptAt && info.lastError ? { partial: true } : {}),
       count: info.count ?? null,
     };
   });
@@ -166,8 +218,8 @@ async function main() {
 
   if (!args['no-notify'] && !firstRun && fresh.length) await notify(fresh, { siteUrl: siteUrl(), log });
 
-  const attempted = due.filter((s) => state.sources[s.id]?.lastAttemptAt === started).length;
-  const failed = due.filter((s) => state.sources[s.id]?.lastAttemptAt === started && state.sources[s.id]?.lastError).length;
+  const attempted = sources.filter((s) => state.sources[s.id]?.lastAttemptAt === started).length;
+  const failed = sources.filter((s) => state.sources[s.id]?.lastAttemptAt === started && state.sources[s.id]?.lastError).length;
   if (attempted && failed === attempted) {
     console.error('Every source failed this run.');
     process.exitCode = 1;
