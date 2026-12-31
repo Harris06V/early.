@@ -2,6 +2,7 @@ import { classifyLocations, inScope } from './location.mjs';
 import { detectDuration, detectTerms, isInternship, isPhD, isSoftwareRole, sortTerms, specialization } from './classify.mjs';
 import { canonicalIdFromUrl, cityOf, cleanUrl, fingerprint } from './ids.mjs';
 import { truncate } from './text.mjs';
+import { extractPay, normalizePay } from './pay.mjs';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
@@ -47,6 +48,8 @@ export function normalizePosting(posting, source, companies, prefs) {
     coop: /\bco-?op\b|work term/i.test(title),
     postedAt: posting.postedAt || null,
     postedPrecise: Boolean(posting.postedPrecise && posting.postedAt),
+    // Pay is often the last line of a description, so read it before truncating.
+    pay: normalizePay(posting.pay || {}) || extractPay(posting.description),
     description,
   };
 }
@@ -108,6 +111,7 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
       coop: c.coop,
       postedAt: c.postedAt,
       postedPrecise: c.postedPrecise,
+      ...(c.pay ? { pay: c.pay } : {}),
       discoveredAt: now,
       // Discovery time is when we first saw it, backdated to the publish time when the source reports it precisely.
       firstSeenAt: c.postedPrecise && c.postedAt <= now ? c.postedAt : baseline && c.postedAt ? Math.min(c.postedAt, now) : now,
@@ -148,6 +152,7 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
     if (!job.sources.includes(source.ats)) job.sources.push(source.ats);
     job.terms = sortTerms([...job.terms, ...c.terms]);
     job.duration ||= c.duration;
+    if (c.pay && (rank >= previousRank || !job.pay)) job.pay = c.pay;
     // A community feed can timestamp its own submission weeks after the employer posted.
     if (c.postedAt && (!job.postedAt || rank > previousRank ||
         (rank === previousRank && c.postedPrecise && (!job.postedPrecise || c.postedAt < job.postedAt)))) {
@@ -196,10 +201,19 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
     setDescription(id, text) {
       const job = get(id);
       if (!job || !text) return;
+      const pay = job.pay ? null : extractPay(text);
+      if (pay) job.pay = pay;
       descriptions.set(job.id, truncate(text, prefs.maxDescriptionChars));
       job.desc = true;
       if (!job.terms.length) job.terms = detectTerms(job.title, text);
       job.duration ||= detectDuration(text.slice(0, 3000));
+    },
+
+    /** Re-reads pay from a stored description so parser improvements reach postings already on file. */
+    refreshPay(id, text) {
+      const job = get(id);
+      const pay = job && !job.pay && extractPay(text);
+      if (pay) job.pay = pay;
     },
 
     markSuccess(source, { count, durationMs }) {

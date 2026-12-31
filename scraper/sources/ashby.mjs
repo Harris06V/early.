@@ -1,5 +1,6 @@
 import { fetchJson } from '../lib/http.mjs';
 import { htmlToText } from '../lib/text.mjs';
+import { combinePay, payPeriod } from '../lib/pay.mjs';
 
 function addressString(address, fallback) {
   const a = address?.postalAddress;
@@ -8,8 +9,13 @@ function addressString(address, fallback) {
 }
 
 export async function fetchAshbyBoard(slug) {
-  const { jobs = [] } = await fetchJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(slug)}`, { timeoutMs: 40000 });
+  const { jobs = [] } = await fetchJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(slug)}?includeCompensation=true`, { timeoutMs: 40000 });
   return jobs.filter((j) => j.isListed !== false);
+}
+
+export function ashbyPay(compensation) {
+  const parts = (compensation?.compensationTiers || []).flatMap((t) => t.components || []).filter((c) => c.compensationType === 'Salary');
+  return combinePay(parts.map((c) => ({ min: c.minValue, max: c.maxValue, currency: c.currencyCode, period: payPeriod(c.interval) })));
 }
 
 export function ashbyPosting(j) {
@@ -25,6 +31,7 @@ export function ashbyPosting(j) {
     ].filter(Boolean),
     postedAt: Date.parse(j.publishedAt) || null,
     postedPrecise: true,
+    pay: ashbyPay(j.compensation),
     description: j.descriptionPlain || htmlToText(j.descriptionHtml),
   };
 }

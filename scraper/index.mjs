@@ -118,6 +118,12 @@ async function main() {
   };
   await Promise.all([mapPool(otherPending, 6, apply), (async () => { for (const j of wdPending.slice(0, 10)) await apply(j); })()]);
 
+  // Pay detection improves over time, so re-read stored descriptions that have none yet.
+  for (const job of store.jobs()) {
+    const file = join(outDir, 'desc', `${safeFileId(job.id)}.json`);
+    if (job.desc && !job.pay && !store.descriptions.has(job.id) && existsSync(file)) store.refreshPay(job.id, readJson(file).text);
+  }
+
   const { jobs, created, notifiable: fresh, dropped } = store.finalize(new Set(sources.map((s) => s.id)));
 
   for (const [id, text] of store.descriptions) {
