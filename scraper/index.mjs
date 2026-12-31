@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadCompanies } from './lib/companies.mjs';
 import { createStore, normalizePosting } from './lib/pipeline.mjs';
-import { createEnricher } from './lib/enrich.mjs';
+import { canEnrich, createEnricher, enrichDue, enrichPause, enrichQueues, isGuarded } from './lib/enrich.mjs';
 import { notify } from './lib/notify.mjs';
 import { mapPool, sleep } from './lib/http.mjs';
 import { safeFileId } from './lib/ids.mjs';
@@ -15,7 +15,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCHEMA_VERSION = 1;
 const MINUTE = 60000;
 /** Minutes into a scan at which each stage stops, so results always publish before the Actions timeout. */
-const STOP = { boards: 13, retries: 17 };
+const STOP = { boards: 13, retries: 17, enrich: 19 };
 /** Waits before going back to a board that answered 429. Bot checks usually clear within minutes. */
 const RETRY_WAITS = [2.5 * MINUTE, 4 * MINUTE];
 /** Requests in flight per job board system. */
@@ -61,6 +61,7 @@ async function main() {
 
   const previous = readJson(join(outDir, 'jobs.json'), { jobs: [] });
   const state = readJson(join(outDir, 'state.json'), { version: SCHEMA_VERSION });
+  state.enrich ??= {};
   const firstRun = !previous.jobs.length;
   const store = createStore({ jobs: previous.jobs, state, prefs, companies, now: started });
   const past = (minutes) => Date.now() - started > minutes * MINUTE;
@@ -144,9 +145,39 @@ async function main() {
 
   const lanes = Object.values(Object.groupBy(due.filter((s) => s.adapter.lane), laneOf));
   const systems = Object.values(Object.groupBy(due.filter((s) => !s.adapter.lane), (s) => s.ats));
+  const enrich = createEnricher(sources);
+  let enriched = 0;
+  /** Looks up the description, posting date and pay behind feed-only links (relevant first, newest first). */
+  async function enrichPending(guarded) {
+    if (args.only) return;
+    store.refreshDerived();
+    const pending = store
+      .jobs()
+      .filter((j) => j.status === 'open' && !j.desc && canEnrich(j) && isGuarded(j) === guarded && enrichDue(state.enrich[j.id], started))
+      .sort((a, b) => Number(b.relevant) - Number(a.relevant) || b.firstSeenAt - a.firstSeenAt)
+      .slice(0, prefs.enrichPerRun);
+    await mapPool(enrichQueues(pending), 12, async ([queue, items]) => {
+      let refused = 0;
+      for (const job of items) {
+        if (past(STOP.enrich) || refused >= 3) break;
+        try {
+          if (store.enrich(job.id, (await enrich(job)) || {})) enriched++;
+          refused = 0;
+        } catch (error) {
+          if (error.status === 429 || error.status === 403) refused++;
+          log(`  enrich failed for ${job.id}: ${error.message}`);
+        }
+        if (store.get(job.id)?.desc) delete state.enrich[job.id];
+        else state.enrich[job.id] = { n: (state.enrich[job.id]?.n || 0) + 1, at: started };
+        await enrichPause(queue);
+      }
+    });
+  }
+
+  // Lanes spend minutes waiting out bot checks, so other lookups run alongside them.
   await Promise.all([
-    ...systems.map((group) => mapPool(group, PER_SYSTEM, (s) => run(s))),
-    ...lanes.map(runLane),
+    Promise.all(systems.map((group) => mapPool(group, PER_SYSTEM, (s) => run(s)))).then(() => enrichPending(false)),
+    Promise.all(lanes.map(runLane)).then(() => enrichPending(true)),
   ]);
 
   // Pay detection improves over time, so re-read stored descriptions that have none yet.
@@ -154,26 +185,7 @@ async function main() {
     const file = join(outDir, 'desc', `${safeFileId(job.id)}.json`);
     if (job.desc && !job.pay && !store.descriptions.has(job.id) && existsSync(file)) store.refreshPay(job.id, readJson(file).text);
   }
-
-  // Fill in descriptions for aggregator-only postings (relevant first, newest first, bounded per run).
-  store.refreshDerived();
-  const enrich = createEnricher(log, companies.sources);
-  const pending = store
-    .jobs()
-    .filter((j) => j.status === 'open' && !j.desc && /^(gh|lever|ashby|wd):/.test(j.id))
-    .sort((a, b) => Number(b.relevant) - Number(a.relevant) || b.firstSeenAt - a.firstSeenAt)
-    .slice(0, Date.now() - started > 14 * 60000 ? 0 : prefs.enrichPerRun);
-  const [wdPending, otherPending] = [pending.filter((j) => j.id.startsWith('wd:')), pending.filter((j) => !j.id.startsWith('wd:'))];
-  let enriched = 0;
-  const apply = async (job) => {
-    const text = await enrich(job);
-    if (text) {
-      store.setDescription(job.id, text);
-      enriched++;
-    }
-  };
-  await Promise.all([mapPool(otherPending, 6, apply), (async () => { for (const j of wdPending.slice(0, 10)) await apply(j); })()]);
-
+  for (const id of Object.keys(state.enrich)) if (!store.get(id)) delete state.enrich[id];
   const { jobs, created, notifiable: fresh, dropped } = store.finalize(new Set(sources.map((s) => s.id)));
 
   for (const [id, text] of store.descriptions) {

@@ -19,6 +19,16 @@ function listing(p, slug) {
   };
 }
 
+export async function fetchSmartRecruitersDetail(slug, id) {
+  const detail = await fetchJson(`https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(slug)}/postings/${encodeURIComponent(id)}`);
+  const sections = detail.jobAd?.sections;
+  return {
+    description: ['jobDescription', 'qualifications', 'additionalInformation'].map((key) => htmlToText(sections?.[key]?.text)).filter(Boolean).join('\n\n'),
+    postedAt: Date.parse(detail.releasedDate) || null,
+    postedPrecise: true,
+  };
+}
+
 export async function fetchSmartRecruiters(source, ctx = {}) {
   const slug = encodeURIComponent(source.slug);
   const base = `https://api.smartrecruiters.com/v1/companies/${slug}/postings`;
@@ -45,12 +55,7 @@ export async function fetchSmartRecruiters(source, ctx = {}) {
     if (!isSoftwareRole(job.title) || isSeniorTitle(job.title)) continue;
     if (!(job.internHint || isInternship(job.title)) || ctx.hasDescription?.(job.id)) continue;
     try {
-      const detail = await fetchJson(`${base}/${encodeURIComponent(id)}`);
-      const sections = detail.jobAd?.sections;
-      job.description = ['jobDescription', 'qualifications', 'additionalInformation']
-        .map((key) => htmlToText(sections?.[key]?.text))
-        .filter(Boolean)
-        .join('\n\n');
+      job.description = (await fetchSmartRecruitersDetail(source.slug, id)).description;
     } catch (error) {
       ctx.log?.(`  detail failed for ${job.id}: ${error.message}`);
       if (error.status === 429) break;

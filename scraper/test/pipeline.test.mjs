@@ -162,3 +162,15 @@ test('an interrupted scan adds postings without closing the ones it did not reac
   }
   assert.deepEqual(jobs.map((j) => j.status), ['open', 'open']);
 });
+
+test('pay and employer dates found behind a feed link survive the next feed scan', () => {
+  const now = 1e12;
+  const listed = () => normalizePosting({ id: 'simplify:a', company: 'X', title: 'Software Intern', url: 'https://x.co/a', locations: ['Toronto, ON'], internHint: true, postedAt: now, postedPrecise: true }, simplify, companies, prefs);
+  const store = createStore({ prefs, companies, now });
+  store.ingest(simplify, [listed()]);
+  assert.equal(store.get('simplify:a').postedFrom, 'feed');
+  store.enrich('simplify:a', { description: `${'x'.repeat(prefs.maxDescriptionChars)}\nPay: $32 per hour`, postedAt: now - 100 * HOUR });
+  store.ingest(simplify, [listed()]);
+  const job = store.get('simplify:a');
+  assert.deepEqual([job.postedAt, job.postedFrom, job.pay.min], [now - 100 * HOUR, 'employer', 32]);
+});

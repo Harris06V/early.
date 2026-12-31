@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractPay } from '../lib/pay.mjs';
+import { embeddedPosting } from '../lib/enrich.mjs';
+import { jobPostingFromHtml, parsePostedDate } from '../lib/jsonld.mjs';
 import { ashbyPay } from '../sources/ashby.mjs';
 
 const pay = (text) => {
@@ -49,4 +51,21 @@ test('ashby: uses the salary component in a North American currency', () => {
     { components: [component('Salary', 'CAD', 35, 45), component('EquityCashValue', 'CAD', null, null)] },
   ] });
   assert.deepEqual([result.min, result.max, result.currency], [35, 45, 'CAD']);
+});
+
+test('structured data: reads employer date and pay from career pages', () => {
+  const posting = jobPostingFromHtml(`<script type="application/ld+json">{"@graph":[{"@type":"Organization"},{"@type":"JobPosting",
+    "description":"<p>Build\nthings</p>","datePosted":"2026-12-04","baseSalary":{"currency":"CAD","value":{"minValue":28,"maxValue":34,"unitText":"HOUR"}}}]}</script>`);
+  assert.equal(posting.description, 'Build things');
+  assert.equal(posting.postedAt, Date.UTC(2026, 11, 4));
+  assert.deepEqual([posting.pay.min, posting.pay.max, posting.pay.currency], [28, 34, 'CAD']);
+  const ukg = embeddedPosting('new US.Opportunity.CandidateOpportunityDetail({"Description":"<p>Hi</p>","PostedDate":"2026-12-29T15:35:54.971Z","PayRangeCurrencyCode":"CAD","PayRange":{"PayRangeMinimum":25,"PayRangeMaximum":27}});');
+  assert.deepEqual([ukg.postedPrecise, ukg.pay.min, ukg.pay.currency], [true, 25, 'CAD']);
+});
+
+test('dates: a calendar day is not treated as an exact time', () => {
+  assert.equal(parsePostedDate('2026-12-04').postedPrecise, false);
+  assert.equal(parsePostedDate('2026-12-04T00:00:00').postedAt, Date.UTC(2026, 11, 4));
+  assert.equal(parsePostedDate('2026-12-04T11:43:36-08:00').postedPrecise, true);
+  assert.equal(parsePostedDate('soon').postedAt, null);
 });

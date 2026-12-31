@@ -9,5 +9,5 @@
   "dropUnseenDays": 45,
   "simplifyMaxAgeDays": 150,
   "maxDescriptionChars": 14000,
-  "enrichPerRun": 60
+  "enrichPerRun": 400
 }

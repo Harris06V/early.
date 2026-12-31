@@ -227,6 +227,18 @@ export function createStore({ jobs = [], state = {}, prefs, companies, now = Dat
       if (pay) job.pay = pay;
     },
 
+    /** Applies details read from the employer's own page to a posting found through a feed. */
+    enrich(id, { description, postedAt, postedPrecise = false, pay } = {}) {
+      const job = get(id);
+      if (!job) return false;
+      if (pay) job.pay = pay;
+      this.setDescription(job.id, description);
+      if (postedAt && postedFrom(job) !== 'employer' && postedAt <= now + DAY && postedAt > now - 3 * 365 * DAY) {
+        Object.assign(job, { postedAt, postedPrecise, postedFrom: 'employer' });
+      }
+      return Boolean(description || pay);
+    },
+
     markSuccess(source, { count, durationMs }) {
       const prev = state.sources[source.id] || {};
       state.sources[source.id] = {
