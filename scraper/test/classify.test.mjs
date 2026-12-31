@@ -123,3 +123,19 @@ test('canonical ids collapse aggregator and ATS links', () => {
 test('html to text', () => {
   assert.equal(htmlToText('&lt;p&gt;Hello &amp;amp; welcome&lt;/p&gt;&lt;ul&gt;&lt;li&gt;One&lt;/li&gt;&lt;/ul&gt;'), 'Hello & welcome\n\n• One');
 });
+
+test('a closing country overrides city names shared with Ontario', () => {
+  for (const place of ['Peterborough, Cambridgeshire, United Kingdom', 'Hamilton, Bermuda', 'Bratislava, SK', 'United Kingdom, Edinburgh, SC, Freer']) {
+    assert.equal(classifyLocation(place), 'intl', place);
+  }
+  assert.equal(classifyLocation('Peterborough, ON'), 'ontario');
+  assert.equal(classifyLocation('Saskatoon, SK'), 'canada');
+  assert.equal(classifyLocation('Toronto / London, United Kingdom'), 'gta');
+});
+
+test('field engineering and investment roles are not software', () => {
+  for (const title of ['Geotechnical Engineering Co-op', 'May 2027 Mining Engineering Co-op', 'Intern, Private Investment Research', 'Student - Transportation Planning & Traffic Engineering']) {
+    assert.equal(isSoftwareRole(title), false, title);
+  }
+  assert.equal(isSoftwareRole('Software Developer Intern, Mining Automation'), true);
+});

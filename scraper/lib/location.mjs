@@ -42,6 +42,9 @@ const INTERNATIONAL = new RegExp(
   ].join('|')})\\b`,
 );
 
+/** A closing country settles names Ontario shares with other places (Peterborough, Hamilton, Kingston). */
+const FOREIGN_COUNTRY = /,\s*(?:uk|united kingdom|england|scotland|wales|ireland|germany|france|netherlands|spain|italy|switzerland|poland|romania|slovakia|india|china|japan|singapore|australia|new zealand|south africa|brazil|bermuda|jamaica)\s*$|^\s*(?:united kingdom|costa rica|india|china)\s*,/;
+
 export const REGION_LABELS = {
   gta: 'GTA',
   ontario: 'Ontario',
@@ -59,6 +62,10 @@ export function classifyLocation(raw) {
   const s = ` ${String(raw || '').toLowerCase().replace(/[_\s]+/g, ' ').trim()} `;
   if (!s.trim()) return 'unknown';
   const remote = /\b(remote|anywhere|virtual|work from home|distributed)\b/.test(s);
+
+  if (FOREIGN_COUNTRY.test(s) && !/\b(?:canada|ontario|usa|united states)\b/.test(s) && !CA_PROVINCE.test(s) && !/\btoronto\b/.test(s)) return 'intl';
+  // "Bratislava, SK" is Slovakia, not Saskatchewan.
+  if (/\b(?:bratislava|kosice|zilina)\b/.test(s)) return 'intl';
 
   const stateCodes = [...s.matchAll(/,\s*([a-z]{2})\b/g)].map((m) => m[1]);
   const hasCanadaWord = /\b(canada|can)\b/.test(s);
