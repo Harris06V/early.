@@ -174,3 +174,10 @@ test('pay and employer dates found behind a feed link survive the next feed scan
   const job = store.get('simplify:a');
   assert.deepEqual([job.postedAt, job.postedFrom, job.pay.min], [now - 100 * HOUR, 'employer', 32]);
 });
+
+test('boards added for Canadian roles leave out their US ones', () => {
+  const learned = { ...gh, canadaOnly: true };
+  const raw = { id: 'gh:1', title: 'Software Intern', url: 'https://boards.greenhouse.io/x/jobs/1' };
+  assert.equal(normalizePosting({ ...raw, locations: ['Austin, TX'] }, learned, companies, prefs), null);
+  assert.ok(normalizePosting({ ...raw, locations: ['Austin, TX', 'Ottawa, ON'] }, learned, companies, prefs));
+});

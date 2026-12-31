@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { loadCompanies } from './lib/companies.mjs';
 import { createStore, normalizePosting } from './lib/pipeline.mjs';
 import { canEnrich, createEnricher, enrichDue, enrichPause, enrichQueues, isGuarded } from './lib/enrich.mjs';
+import { learnBoards, learnedSources } from './lib/discover.mjs';
 import { notify } from './lib/notify.mjs';
 import { mapPool, sleep } from './lib/http.mjs';
 import { safeFileId } from './lib/ids.mjs';
@@ -57,29 +58,36 @@ async function main() {
 
   const prefs = readJson(join(ROOT, 'config', 'preferences.json'));
   const companies = loadCompanies(join(ROOT, 'config', 'companies.json'));
-  const sources = buildSourceList(companies.sources);
+  const configured = buildSourceList(companies.sources);
 
   const previous = readJson(join(outDir, 'jobs.json'), { jobs: [] });
   const state = readJson(join(outDir, 'state.json'), { version: SCHEMA_VERSION });
+  state.boards ??= {};
   state.enrich ??= {};
   const firstRun = !previous.jobs.length;
   const store = createStore({ jobs: previous.jobs, state, prefs, companies, now: started });
   const past = (minutes) => Date.now() - started > minutes * MINUTE;
 
   const checkpoints = new Map();
+  const listings = [];
   const ctx = {
     prefs,
     log,
     known: (id) => store.get(id),
     hasDescription: (id) => Boolean(store.get(id)?.desc),
+    observe: (items) => listings.push(...items),
     checkpoint: (id) => {
       if (!checkpoints.has(id)) checkpoints.set(id, new Map());
       return checkpoints.get(id);
     },
   };
 
+  /** Systems that asked us to slow down; boards learned from feeds wait for the next scan instead of failing. */
+  const busy = new Set();
+
   /** Returns true when the source answered 429 and deserves another turn later in this scan. */
   async function run(source, { retryable = false } = {}) {
+    if (source.auto && busy.has(source.ats)) return false;
     const t0 = Date.now();
     const baseline = !state.sources?.[source.id]?.initializedAt;
     const ingest = (raw, options) => {
@@ -90,12 +98,22 @@ async function main() {
     try {
       const count = ingest(await source.adapter.fetch(source, ctx));
       store.markSuccess(source, { count, durationMs: Date.now() - t0 });
-      log(`✓ ${source.id.padEnd(42)} ${String(count).padStart(4)} relevant-format postings  ${Date.now() - t0}ms${baseline ? '  (baseline)' : ''}`);
+      if (count || !source.auto) log(`✓ ${source.id.padEnd(42)} ${String(count).padStart(4)} relevant-format postings  ${Date.now() - t0}ms${baseline ? '  (baseline)' : ''}`);
       checkpoints.delete(source.id);
     } catch (error) {
       if (error.status === 429 && retryable) {
         log(`… ${source.id.padEnd(42)} ${error.message}; trying again later in this scan`);
         return true;
+      }
+      if (source.auto && error.status === 429) {
+        busy.add(source.ats);
+        log(`… ${source.ats} is busy; its learned boards continue next scan`);
+        return false;
+      }
+      if (source.auto && (error.status === 404 || error.status === 410)) {
+        state.boards[source.id].goneAt = started;
+        delete state.sources[source.id];
+        return false;
       }
       const partialCount = error.partial ? ingest(error.partial, { partial: true }) : null;
       store.markFailure(source, error, { partialCount });
@@ -105,8 +123,15 @@ async function main() {
   }
 
   const wanted = (s) => (!args.only || s.id.includes(args.only)) && isDue(s, state.sources?.[s.id], started);
-  const due = sources.filter(wanted);
-  log(`Scanning ${due.length}/${sources.length} sources`);
+  // The feed goes first: its links say which other boards exist.
+  const feed = configured.find((s) => s.ats === 'simplify');
+  if (wanted(feed)) await run(feed);
+  for (const j of store.jobs()) listings.push({ url: j.url, company: j.company, locations: j.locations, postedAt: j.postedAt });
+  learnBoards(state.boards, listings, { companies, configured: configured.map((s) => s.id), now: started });
+  const sources = [...configured, ...buildSourceList(learnedSources(state.boards), { global: false })];
+
+  const due = sources.filter((s) => s !== feed && wanted(s));
+  log(`Scanning ${due.length + 1}/${sources.length} sources (${sources.length - configured.length} learned from feeds)`);
 
   const lastSuccess = (s) => state.sources[s.id]?.lastSuccessAt || 0;
   const laneOf = (s) => {
@@ -118,7 +143,7 @@ async function main() {
 
   async function runLane(lane) {
     // Boards that have gone longest without a full read go first.
-    lane.sort((a, b) => lastSuccess(a) - lastSuccess(b));
+    lane.sort((a, b) => Number(Boolean(a.auto)) - Number(Boolean(b.auto)) || lastSuccess(a) - lastSuccess(b));
     let queue = [];
     let refusedAt = 0;
     for (const [i, source] of lane.entries()) {
@@ -176,7 +201,7 @@ async function main() {
 
   // Lanes spend minutes waiting out bot checks, so other lookups run alongside them.
   await Promise.all([
-    Promise.all(systems.map((group) => mapPool(group, PER_SYSTEM, (s) => run(s)))).then(() => enrichPending(false)),
+    Promise.all(systems.map((group) => mapPool(group, PER_SYSTEM, (s) => (s.auto && past(STOP.boards) ? null : run(s))))).then(() => enrichPending(false)),
     Promise.all(lanes.map(runLane)).then(() => enrichPending(true)),
   ]);
 
@@ -186,15 +211,23 @@ async function main() {
     if (job.desc && !job.pay && !store.descriptions.has(job.id) && existsSync(file)) store.refreshPay(job.id, readJson(file).text);
   }
   for (const id of Object.keys(state.enrich)) if (!store.get(id)) delete state.enrich[id];
-  const { jobs, created, notifiable: fresh, dropped } = store.finalize(new Set(sources.map((s) => s.id)));
+  const { jobs, created, notifiable: fresh, dropped } = store.finalize(new Set(sources.filter((s) => !state.boards[s.id]?.goneAt).map((s) => s.id)));
 
   for (const [id, text] of store.descriptions) {
     writeFileSync(join(outDir, 'desc', `${safeFileId(id)}.json`), JSON.stringify({ id, text, fetchedAt: started }));
   }
   for (const job of dropped) rmSync(join(outDir, 'desc', `${safeFileId(job.id)}.json`), { force: true });
 
-  const sourceSummary = sources.map((s) => {
+  const learned = new Set(sources.filter((s) => s.auto).map((s) => s.id));
+  const sourceSummary = sources.filter((s) => !state.boards[s.id]?.goneAt).map((s) => {
     const info = state.sources[s.id] || {};
+    // There can be hundreds of learned boards, so publish only what the site shows about them.
+    if (s.auto) {
+      return {
+        id: s.id, ats: s.ats, company: s.company, auto: true, lastSuccessAt: info.lastSuccessAt || null, lastAttemptAt: info.lastAttemptAt || null, count: info.count ?? null,
+        ...(info.lastError ? { lastError: info.lastError, consecutiveFailures: info.consecutiveFailures } : {}),
+      };
+    }
     return {
       id: s.id,
       ats: s.ats,
@@ -223,7 +256,7 @@ async function main() {
   writeFileSync(join(outDir, 'jobs.json'), JSON.stringify(output));
   state.version = SCHEMA_VERSION;
   writeFileSync(join(outDir, 'state.json'), JSON.stringify(state));
-  const overdue = sourceSummary.filter((s) => !s.lastSuccessAt || output.generatedAt - s.lastSuccessAt > 3600000);
+  const overdue = sourceSummary.filter((s) => !learned.has(s.id)).filter((s) => !s.lastSuccessAt || output.generatedAt - s.lastSuccessAt > 3600000);
   if (!args.only && overdue.length) log(`::warning::No successful scan within an hour: ${overdue.map((s) => s.id).join(', ')}`);
 
   log(`\n${output.counts.open} open (${output.counts.relevant} for you) · ${created.length} new · ${fresh.length} notify-worthy · ${enriched} enriched · ${dropped.length} pruned · ${((Date.now() - started) / 1000).toFixed(1)}s`);

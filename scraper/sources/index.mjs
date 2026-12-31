@@ -66,8 +66,8 @@ export function sourceId(source) {
   }
 }
 
-export function buildSourceList(companySources) {
-  const list = [...GLOBAL_SOURCES.map((ats) => ({ ats, company: null })), ...companySources];
+export function buildSourceList(companySources, { global = true } = {}) {
+  const list = [...(global ? GLOBAL_SOURCES.map((ats) => ({ ats, company: null })) : []), ...companySources];
   const seen = new Set();
   return list
     .filter((s) => {

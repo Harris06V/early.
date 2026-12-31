@@ -1,4 +1,4 @@
-import { esc, ageLabel, timeAgo, logo, locationSummary } from './format.js';
+import { esc, ageLabel, timeAgo, logo, locationSummary, SOURCE_LABELS } from './format.js';
 import { state, save, toggleSaved, setApplication, toggleHidden, toggleWatch, exportData, importData, resetData, DEFAULT_PROMPT_PREFIX } from './store.js';
 import { fetchJobs, loadDescription, repoInfo, dataBase, publicDataBase } from './data.js';
 import { initBridge, generateCoverLetter, extensionInfo, onExtensionChange, syncToExtension, openChatGPT, conversationUrl } from './coverletter.js';
@@ -139,7 +139,7 @@ function sourceHealth(s, now = Date.now()) {
   // Partly read boards still delivered their first pages, and bot checks are not quota limits.
   if (s.lastError && s.partial) return ['warn', 'Partly read'];
   if (s.throttledUntil && s.throttledUntil > now) return ['warn', s.challenged ? 'Bot check' : 'Rate limited'];
-  if (!s.lastAttemptAt) return ['warn', 'Pending'];
+  if (!s.lastAttemptAt) return s.auto ? ['ok', 'Queued'] : ['warn', 'Pending'];
   if (!s.consecutiveFailures) return ['ok', 'Healthy'];
   return s.consecutiveFailures < 3 ? ['warn', 'Retrying'] : ['bad', 'Failing'];
 }
@@ -498,11 +498,14 @@ function openSources() {
     return rank[sourceHealth(a, now)[0]] - rank[sourceHealth(b, now)[0]] || (a.company || '').localeCompare(b.company || '');
   });
   const healthy = sources.filter((s) => sourceHealth(s, now)[0] === 'ok').length;
+  // Boards learned from feeds number in the hundreds; list only those with openings or trouble.
+  const learned = sources.filter((s) => s.auto).length;
+  const listed = sources.filter((s) => !s.auto || s.count || sourceHealth(s, now)[0] !== 'ok');
   openSheet(`<h3>Sources</h3>
-    <p>${healthy} of ${sources.length} healthy · last scan ${esc(timeAgo(ui.data.generatedAt, now))} · took ${Math.round((ui.data.scanDurationMs || 0) / 1000)}s</p>
-    <div class="source-list">${sources.map((s) => {
+    <p>${healthy} of ${sources.length} healthy · last scan ${esc(timeAgo(ui.data.generatedAt, now))} · took ${Math.round((ui.data.scanDurationMs || 0) / 1000)}s${learned ? `<br>Includes ${learned.toLocaleString()} employer boards found automatically. Those without matching roles are not listed.` : ''}</p>
+    <div class="source-list">${listed.map((s) => {
       const [cls, label] = sourceHealth(s, now);
-      return `<div class="source-item"><span>${esc(s.company || s.label)} <span style="color:var(--text-4)">· ${esc(s.label)}</span></span><span class="pill-status ${cls}">${label}</span>
+      return `<div class="source-item"><span>${esc(s.company || s.label || SOURCE_LABELS[s.ats])} <span style="color:var(--text-4)">· ${esc(s.label || SOURCE_LABELS[s.ats])}</span></span><span class="pill-status ${cls}">${label}</span>
         <span class="err">${s.lastSuccessAt ? `Last success ${esc(timeAgo(s.lastSuccessAt, now))} · ${s.count ?? 0} matching` : 'Never succeeded'}${s.lastError && cls !== 'ok' ? ` · ${esc(s.lastError)}` : ''}</span></div>`;
     }).join('')}</div>
     <p style="margin-top:16px"><button class="btn" data-sheet-close>Done</button></p>`);

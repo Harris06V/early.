@@ -40,6 +40,11 @@ export function isSoftwareRole(title, hint = '') {
   return WEAK_SOFTWARE.test(title);
 }
 
+/** Stricter check for employers in every industry, where "Engineering Intern" usually means civil or rail. */
+export function isClearlySoftware(title) {
+  return isSoftwareRole(title) && (STRONG_SOFTWARE.test(title) || isSoftwareRole(title.replace(/\bengineer(ing)?\b/gi, '')));
+}
+
 const SPECIALIZATIONS = [
   ['ML / AI', /\b(machine learning|ml|ai|artificial intelligence|deep learning|llm|nlp|computer vision|perception|applied scien|research scien|generative)\b/i],
   ['Quant', /\b(quant|quantitative|trading|trader|algorithmic)\b/i],

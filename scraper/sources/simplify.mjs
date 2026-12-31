@@ -21,6 +21,9 @@ export async function fetchSimplify(source, ctx) {
   }
   if (!listings) throw lastError;
 
+  // Expired listings still name employers that hire interns, so the whole history is useful for finding boards.
+  ctx.observe?.(listings.map((l) => ({ url: l.url, company: l.company_name, locations: l.locations, postedAt: l.date_posted ? l.date_posted * 1000 : null })));
+
   const cutoff = Date.now() - ctx.prefs.simplifyMaxAgeDays * 86400000;
   return listings
     .filter((l) => l.active && l.is_visible !== false && l.date_posted * 1000 >= cutoff)

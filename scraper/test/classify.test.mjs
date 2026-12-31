@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectTerms, isInternship, isSoftwareRole, specialization } from '../lib/classify.mjs';
+import { detectTerms, isClearlySoftware, isInternship, isSoftwareRole, specialization } from '../lib/classify.mjs';
 import { classifyLocation, classifyLocations } from '../lib/location.mjs';
 import { canonicalIdFromUrl, cleanUrl, normalizeTitle } from '../lib/ids.mjs';
 import { htmlToText } from '../lib/text.mjs';
@@ -138,4 +138,6 @@ test('field engineering and investment roles are not software', () => {
     assert.equal(isSoftwareRole(title), false, title);
   }
   assert.equal(isSoftwareRole('Software Developer Intern, Mining Automation'), true);
+  assert.equal(isClearlySoftware('Rail Vehicle Engineering Intern'), false);
+  for (const title of ['Platform Engineer Intern', 'Data Engineering Co-op', 'IT Summer Student', 'Software Engineering Intern']) assert.equal(isClearlySoftware(title), true, title);
 });

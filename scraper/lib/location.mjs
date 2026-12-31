@@ -105,6 +105,8 @@ export function classifyLocations(locations) {
   return [...regions];
 }
 
+export const inCanada = (regions) => regions.some((r) => r === 'gta' || r === 'ontario' || r === 'canada' || r === 'remote_ca');
+
 /** A posting is in scope if any location is in Canada or the US (or ambiguous/remote). */
 export function inScope(regions) {
   return regions.some((r) => r !== 'intl');

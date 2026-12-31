@@ -1,5 +1,5 @@
-import { classifyLocations, inScope } from './location.mjs';
-import { detectDuration, detectTerms, isInternship, isPhD, isSoftwareRole, sortTerms, specialization } from './classify.mjs';
+import { classifyLocations, inCanada, inScope } from './location.mjs';
+import { detectDuration, detectTerms, isClearlySoftware, isInternship, isPhD, isSoftwareRole, sortTerms, specialization } from './classify.mjs';
 import { canonicalIdFromUrl, cityOf, cleanUrl, fingerprint } from './ids.mjs';
 import { truncate } from './text.mjs';
 import { extractPay, normalizePay } from './pay.mjs';
@@ -35,6 +35,8 @@ export function normalizePosting(posting, source, companies, prefs) {
   const locations = [...new Set((posting.locations || []).map((l) => String(l).replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 12);
   const regions = classifyLocations(locations);
   if (!inScope(regions)) return null;
+  // Boards added for their Canadian roles span every industry and should not bring in their US ones.
+  if (source.canadaOnly && !(inCanada(regions) && (posting.hint || isClearlySoftware(title)))) return null;
 
   const company = companies.resolve(posting.company || source.company);
   const description = posting.description ? truncate(posting.description, prefs.maxDescriptionChars) : null;
