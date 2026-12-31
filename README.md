@@ -4,11 +4,21 @@ A personal software engineering internship tracker for Canada and the US, with a
 
 ## How it works
 
-- **Scanner** (`scraper/`): polls company job boards directly (Greenhouse, Lever, Ashby, Workday, SuccessFactors, Amazon, Google Canada, Apple Canada, Eightfold, Recruitee and SmartRecruiters) plus the Simplify community feed and LinkedIn's public job search. Postings are classified, deduplicated, timestamped and published to the `data` branch.
+- **Scanner** (`scraper/`): polls company job boards directly (Greenhouse, Lever, Ashby, Workday, SuccessFactors, Oracle, Amazon, Google Canada, Apple Canada, Eightfold, Recruitee, SmartRecruiters, Workable, BambooHR and Rippling) plus the Simplify community feed and LinkedIn's public job search. Postings are classified, deduplicated, timestamped and published to the `data` branch.
 - **Site** (`web/`): a static page on GitHub Pages that reads that data. Filter by term, location, and focus; save roles; track applications. Personal data stays in your browser unless you opt into file sync or export it.
 - **Extension** (`extension/`): "Generate cover letter" focuses your configured ChatGPT conversation and fills an empty composer. You review and send it yourself. It also sends desktop alerts for new roles.
 
 "For you" means any company in the GTA, Ontario, or remote in Canada, plus top tech companies anywhere in Canada or the US. Rules are in `config/preferences.json`; companies and tiers are in `config/companies.json`.
+
+## Pay and posting dates
+
+Each role shows its pay as an hourly rate. Rates come from the job board's own pay field when it has one, otherwise from the description. Weekly, monthly and yearly figures are converted at 40 hours a week and marked with ≈; the original figure is in the role's details. "Pay not listed" means the description gives no figure, and "Pay unknown" means the description could not be read.
+
+"Posted" is the employer's own date. "Listed" is the date a job feed picked the role up, which can be later. Roles from boards that publish no date show when the scanner first saw them.
+
+## Employer discovery
+
+Besides the employers in `config/companies.json`, the scanner learns boards by itself. When a feed links to an employer's Greenhouse, Lever, Ashby, SmartRecruiters, Workable, BambooHR, Rippling or Oracle board for a role in Canada, that board is scanned directly from then on, Ontario employers first. Boards that no longer exist are dropped. Learned boards, and entries marked `"canadaOnly": true`, contribute only software roles in Canada.
 
 ## Setup
 
@@ -43,7 +53,7 @@ The browser encrypts the file with AES-256-GCM, using a fresh IV per write and a
 
 GitHub Actions requests scans at :13 and :43 UTC each hour. GitHub may delay or skip scheduled runs. For independent scheduling, use a trusted timer to call `gh workflow run scan.yml --ref main` in the repo when no scan is running and the last successful scan started over 26 minutes ago. A local timer only works while its host and scheduler are running. Keep GitHub credentials out of the website and extension.
 
-The target is delivery within an hour. Employer indexing lag, source throttling, search limits, scan time and notification settings affect delivery. Each source's initial import avoids bulk push notifications. The scan log warns about boards with no success in the past hour. Workday requests run sequentially; on slow runs the scanner defers remaining boards after 16 minutes and prioritizes them next time. Check the site's source status for individual failures.
+The target is delivery within an hour. Employer indexing lag, source throttling, search limits, scan time and notification settings affect delivery. Each source's initial import avoids bulk push notifications. The scan log warns about boards with no success in the past hour. Workday and Eightfold sometimes answer with a bot check or a limit (HTTP 429). The scanner does not try to defeat these. It reads boards in few, spaced requests, keeps the pages it already has, and returns to an interrupted board twice later in the same scan. If that fails, the board is marked "Bot check" or "Partly read" and goes first next time. On slow runs the remaining boards are deferred after 13 minutes. Check the site's source status for individual failures.
 
 ## Adding a company
 
@@ -53,7 +63,7 @@ Add a line to `config/companies.json`:
 "Figma": { "tier": "top", "domain": "figma.com", "sources": [{ "ats": "greenhouse", "slug": "figma" }] },
 ```
 
-Test it with `npm run verify -- greenhouse figma Figma`.
+Add `"canadaOnly": true` to a source to skip its roles outside Canada. Test it with `npm run verify -- greenhouse figma Figma`.
 
 To refresh the logo sheet, run `python scripts/make-logos.py` with Pillow and requests installed. It looks up the public registry's domains via Google and DuckDuckGo at build time. Commit `web/logos.css` and `web/logos.webp` together. Unlisted employers fall back to initials.
 
