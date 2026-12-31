@@ -48,6 +48,10 @@ export function canonicalIdFromUrl(raw) {
     return `wd:${host.split('.')[0]}:${m[1].toLowerCase()}`;
   }
   if (host.endsWith('amazon.jobs') && (m = path.match(/\/jobs\/(\d+)/))) return `amazon:${m[1]}`;
+  if (host.endsWith('.oraclecloud.com') && (m = path.match(/\/sites\/[^/]+\/(?:job|requisitions\/preview)\/(\d+)/))) return `oracle:${host}:${m[1]}`;
+  if (host === 'apply.workable.com' && (m = path.match(/\/j\/([0-9A-F]{8,})/i))) return `workable:${m[1].toUpperCase()}`;
+  if (host.endsWith('.bamboohr.com') && (m = path.match(/^\/careers\/(\d+)/))) return `bamboohr:${host.split('.')[0]}:${m[1]}`;
+  if (host === 'ats.rippling.com' && (m = path.match(/\/jobs\/([0-9a-f-]{36})/i))) return `rippling:${m[1].toLowerCase()}`;
   if (host.includes('smartrecruiters.com') && (m = path.match(/\/(\d{6,})/))) return `sr:${m[1]}`;
   return null;
 }

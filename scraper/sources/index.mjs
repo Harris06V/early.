@@ -10,6 +10,10 @@ import { fetchEightfold } from './eightfold.mjs';
 import { fetchRecruitee } from './recruitee.mjs';
 import { fetchSmartRecruiters } from './smartrecruiters.mjs';
 import { fetchApple, fetchGoogle } from './canada.mjs';
+import { fetchOracle, parseOracleUrl } from './oracle.mjs';
+import { fetchWorkable } from './workable.mjs';
+import { fetchBambooHR } from './bamboohr.mjs';
+import { fetchRippling } from './rippling.mjs';
 
 /**
  * lane: sources in the same lane run sequentially, and one that answers 429 gets another turn once the lane is done.
@@ -27,6 +31,10 @@ export const ADAPTERS = {
   lever: { fetch: fetchLever, everyMinutes: 0, lane: null, label: 'Lever' },
   ashby: { fetch: fetchAshby, everyMinutes: 0, lane: null, label: 'Ashby' },
   workday: { fetch: fetchWorkday, everyMinutes: 15, lane: 'workday', lanes: 3, label: 'Workday' },
+  oracle: { fetch: fetchOracle, everyMinutes: 15, lane: null, label: 'Oracle Recruiting' },
+  workable: { fetch: fetchWorkable, everyMinutes: 60, lane: 'workable', sharedHost: true, label: 'Workable' },
+  bamboohr: { fetch: fetchBambooHR, everyMinutes: 15, lane: null, label: 'BambooHR' },
+  rippling: { fetch: fetchRippling, everyMinutes: 15, lane: null, label: 'Rippling' },
   successfactors: { fetch: fetchSuccessFactors, everyMinutes: 10, lane: null, label: 'SuccessFactors' },
   amazon: { fetch: fetchAmazon, everyMinutes: 10, lane: null, label: 'Amazon Jobs' },
   simplify: { fetch: fetchSimplify, everyMinutes: 0, lane: null, label: 'Simplify (community)' },
@@ -40,6 +48,10 @@ export function sourceId(source) {
     case 'workday': {
       const { tenant, site } = parseWorkdayUrl(source.url);
       return `workday:${tenant}/${site}`;
+    }
+    case 'oracle': {
+      const { host, site } = parseOracleUrl(source.url);
+      return `oracle:${host}/${site}`;
     }
     case 'successfactors':
       return `successfactors:${new URL(source.url).hostname}`;
