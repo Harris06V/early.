@@ -54,3 +54,20 @@ test('search advances by actual row count and stops at total', async (t) => {
   assert.deepEqual(offsets, [0, 2]);
   assert.equal(rows.length, 3);
 });
+
+test('link-only sitemaps: finds the role from its link and reads the rest from its page', async t => {
+  const url = 'https://careers.example.ca';
+  t.mock.method(globalThis, 'setTimeout', fn => queueMicrotask(fn));
+  t.mock.method(globalThis, 'fetch', async u => {
+    if (u.includes('/search/')) return new Response('xweb/rmk-jobs-search');
+    if (u.endsWith('sitemap.xml')) return new Response(`<urlset><url><loc>${url}/job/Mississauga-Software-Developer-Intern-ON-L5S-1W1/11/</loc></url>
+      <url><loc>${url}/job/Mississauga-Accountant-ON-L5S-1W1/12/</loc></url></urlset>`);
+    return new Response('<span itemprop="title">Software Developer, Intern</span><span> 11/17/26 </span><span>02/27/27</span><span itemprop="description"><p>Hourly Rate: $22.70-$30.60</p></span>');
+  });
+  const [job, ...rest] = await fetchSuccessFactors({ url }, { known: () => undefined, hasDescription: () => false });
+  assert.equal(rest.length, 0);
+  assert.equal(job.title, 'Software Developer, Intern');
+  assert.deepEqual(job.locations, ['Mississauga, ON, Canada']);
+  assert.equal(job.postedAt, Date.UTC(2026, 10, 17));
+  assert.match(job.description, /22\.70/);
+});

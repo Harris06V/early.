@@ -50,7 +50,33 @@ export function parseSearchPage(html, origin) {
   return { total, rows };
 }
 
+/** First letter of a Canadian postal code -> province. */
+const PROVINCES = { A: 'NL', B: 'NS', C: 'PE', E: 'NB', G: 'QC', H: 'QC', J: 'QC', K: 'ON', L: 'ON', M: 'ON', N: 'ON', P: 'ON', R: 'MB', S: 'SK', T: 'AB', V: 'BC', Y: 'YT' };
+
+/**
+ * Some Unify sites publish only links, like /job/Mississauga-Software-Intern-ON-L5S-1W1/1458168933/.
+ * The link is enough to spot candidates; the job page supplies the real title.
+ */
+export function* linkSitemapJobs(xml, origin) {
+  for (const [, loc] of xml.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+    const url = decodeEntities(loc);
+    let slug;
+    try {
+      slug = decodeURIComponent(url.match(/\/job\/([^/]+)\/\d+\/?$/)?.[1] || '');
+    } catch {
+      continue;
+    }
+    if (!slug || !url.startsWith(`${origin}/`)) continue;
+    const city = slug.split('-')[0];
+    const postal = slug.match(/-([A-Z])\d[A-Z](?:-\d[A-Z]\d)?$/)?.[1];
+    const state = slug.match(/-([A-Z]{2})-\d{5}$/)?.[1];
+    const location = PROVINCES[postal] ? `${city}, ${PROVINCES[postal]}, Canada` : state ? `${city}, ${state}, USA` : null;
+    if (location) yield { reqId: url.match(/\/(\d+)\/?$/)[1], url, title: slug.replaceAll('-', ' '), location, fromLink: true };
+  }
+}
+
 export function* sitemapJobs(xml, origin) {
+  if (xml.includes('<urlset')) return yield* linkSitemapJobs(xml, origin);
   if (!xml.includes('<rss ')) throw new Error('Expected a SuccessFactors RSS sitemap');
   for (const [item] of xml.matchAll(/<item>[\s\S]*?<\/item>/g)) {
     const reqId = item.match(/<g:id>(\d+)<\/g:id>/)?.[1];
@@ -75,11 +101,20 @@ export function parseJobPage(html) {
     const ends = ['<p class="job-location"', 'class="applylink', 'class="job-apply'].map((m) => body.indexOf(m)).filter((i) => i > 0);
     description = htmlToText(body.slice(0, ends.length ? Math.min(...ends) : 20000));
   }
+  const unify = html.indexOf('itemprop="description"');
+  if (!description && unify >= 0) {
+    const body = html.slice(html.indexOf('>', unify) + 1);
+    const end = body.search(/<(?:div|section)[^>]*class="[^"]*(?:applyBtn|jobTokens|similarJobs)|<footer\b/i);
+    description = htmlToText(body.slice(0, end > 0 ? end : 20000));
+  }
+  const title = clean(html.match(/itemprop="title"[^>]*>([\s\S]*?)<\/span>/)?.[1] || html.match(/property="og:title" content="([^"]+)"/)?.[1]);
   const posted = html.match(/itemprop="datePosted" content="([^"]+)"/)?.[1]
-    || html.match(/Posting Start Date:\s*<\/span>\s*<span[^>]*>([^<]+)/i)?.[1];
+    || html.match(/Posting Start Date:\s*<\/span>\s*<span[^>]*>([^<]+)/i)?.[1]
+    // Newer pages show the posting date without a label, ahead of any closing date.
+    || (unify >= 0 ? html.match(/>\s*(\d{1,2}\/\d{1,2}\/\d{2,4})\s*</)?.[1] : undefined);
   const locations = [...html.matchAll(/itemprop="addressLocality" content="([^"]+)"><meta itemprop="addressRegion" content="([^"]+)"><meta itemprop="addressCountry" content="([^"]+)"/g)]
     .map(([, city, state, country]) => cleanLocation(`${city}, ${state}, ${country}`));
-  return { description, postedAt: parseDate(posted, html), locations };
+  return { title, description, postedAt: parseDate(posted, html), locations };
 }
 
 export async function fetchSuccessFactors(source, ctx) {
@@ -121,14 +156,15 @@ export async function fetchSuccessFactors(source, ctx) {
     const offices = text.match(/All Available Locations:[ \t]*([^\r\n]+)/i)?.[1];
     const locations = offices ? offices.split(';').map((s) => s.trim()).filter(Boolean)
       : known?.primary === 'successfactors' && known.locations?.length ? known.locations : [r.location].filter(Boolean);
-    const posting = { id, title: r.title, url: r.url, locations, postedAt: r.date ?? (known?.primary === 'successfactors' ? known.postedAt : null) };
+    const posting = { id, title: r.fromLink ? known?.title : r.title, url: r.url, locations, postedAt: r.date ?? (known?.primary === 'successfactors' ? known.postedAt : null) };
     const needsDescription = !ctx.hasDescription(id);
     if (needsDescription) posting.description = text || undefined;
-    if ((needsDescription && !posting.description) || !posting.postedAt) {
+    if ((needsDescription && !posting.description) || !posting.postedAt || !posting.title) {
       try {
         const detail = parseJobPage(await fetchText(r.url, { retries: 1 }));
         if (detail.locations.length) posting.locations = detail.locations;
         posting.description ||= detail.description || undefined;
+        posting.title ||= detail.title;
         posting.postedAt = detail.postedAt ?? posting.postedAt;
       } catch (error) {
         ctx.log(`  detail failed for ${id}: ${error.message}`);
