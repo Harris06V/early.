@@ -42,11 +42,59 @@ export function formatDate(ts, withYear = false) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(withYear || !sameYear ? { year: 'numeric' } : {}) });
 }
 
+/** Employers often publish only a calendar day, stored as midnight UTC. Read it in UTC so it doesn't slip to the day before. */
+export function postedDay(job, withYear = false) {
+  const d = new Date(job.postedAt);
+  const sameYear = d.getUTCFullYear() === new Date().getUTCFullYear();
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(withYear || !sameYear ? { year: 'numeric' } : {}), ...(job.postedPrecise ? {} : { timeZone: 'UTC' }) });
+}
+
+/** When the job went up, saying so when the date is a feed's or only our own first sighting. */
+export function postedLabel(job) {
+  if (job.postedAt) {
+    return job.postedFrom === 'feed'
+      ? { text: `Listed ${postedDay(job)}`, title: 'Date a job feed listed this role. The employer may have posted it earlier.' }
+      : { text: `Posted ${postedDay(job)}`, title: 'Posting date' };
+  }
+  if (job.discoveredAt && !job.baseline) return { text: `First seen ${formatDate(job.discoveredAt)}`, title: 'The employer does not publish a posting date' };
+  return { text: 'Posting date not given', title: 'The employer does not publish a posting date' };
+}
+
+const CANADIAN = ['gta', 'ontario', 'canada', 'remote_ca'];
+const AMERICAN = ['us', 'remote_us'];
+
+function payCurrency(job) {
+  if (job.pay.currency) return job.pay.currency;
+  const regions = job.regions || [];
+  if (regions.length && regions.every((r) => CANADIAN.includes(r))) return 'CAD';
+  return regions.length && regions.every((r) => AMERICAN.includes(r)) ? 'USD' : '';
+}
+
+/** Pay as an hourly rate, with the employer's own figure alongside when it was converted. */
+export function payLabel(job) {
+  const p = job.pay;
+  if (!p) return null;
+  const range = (min, max, digits) => {
+    const f = (n) => n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? digits : 0, maximumFractionDigits: digits });
+    return f(min) === f(max) ? `$${f(min)}` : `$${f(min)}–$${f(max)}`;
+  };
+  const currency = payCurrency(job);
+  const unit = currency ? ` ${currency}` : '';
+  const original = `Listed as ${range(p.min, p.max, 2)}${unit} per ${p.period}`;
+  if (p.period === 'hour') return { value: range(p.min, p.max, 2), currency, title: original, original: null };
+  return {
+    value: `≈ ${range(p.hourlyMin, p.hourlyMax, 0)}`,
+    currency,
+    title: `${original}. Converted using 40 hours a week.`,
+    original: `${range(p.min, p.max, 2)}/${p.period}`,
+  };
+}
+
 /** Discovery label: honest about postings that predate tracking (baseline). */
 export function ageLabel(job, now = Date.now()) {
   if (job.baseline) {
     if (!job.postedAt) return { text: 'Earlier', cls: 'baseline' };
-    return { text: now - job.postedAt < DAY ? timeAgo(job.postedAt, now) : formatDate(job.postedAt), cls: 'baseline' };
+    return { text: now - job.postedAt < DAY ? timeAgo(job.postedAt, now) : postedDay(job), cls: 'baseline' };
   }
   return { text: timeAgo(job.firstSeenAt, now), cls: freshness(job.firstSeenAt, now) };
 }

@@ -1,4 +1,4 @@
-import { esc, logo, ageLabel, locationSummary, formatDate, timeAgo, icons, REGION_LABELS, SOURCE_LABELS, publicLink } from './format.js';
+import { esc, logo, ageLabel, locationSummary, formatDate, timeAgo, postedDay, postedLabel, payLabel, icons, REGION_LABELS, SOURCE_LABELS, publicLink } from './format.js';
 import { state, APPLICATION_STATUSES } from './store.js';
 
 const DAY = 86400000;
@@ -59,6 +59,8 @@ export function rowHtml(job, { lastVisit = 0, now = Date.now(), side } = {}) {
   const closed = job.status === 'closed';
   const isNew = !job.baseline && (job.discoveredAt ?? job.firstSeenAt) > lastVisit && lastVisit > 0;
   const status = app ? APPLICATION_STATUSES.find(([id]) => id === app.status)?.[1] : null;
+  const posted = postedLabel(job);
+  const pay = payLabel(job);
   const sub = [job.terms?.length ? esc(job.terms.join(', ')) : null, job.spec ? `<span${job.terms?.length ? ' class="dot"' : ''}>${esc(job.spec)}</span>` : null]
     .filter(Boolean)
     .join(' ');
@@ -67,6 +69,10 @@ export function rowHtml(job, { lastVisit = 0, now = Date.now(), side } = {}) {
     <div>
       <div class="row-title">${isNew ? '<span class="new-dot" title="New since your last visit"></span>' : ''}${esc(job.title)}${status ? ` <span class="badge applied">${esc(status)}</span>` : ''}${closed ? ' <span class="badge closed">Closed</span>' : ''}</div>
       <div class="row-meta">${esc(job.company)} · ${esc(locationSummary(job))}</div>
+      <div class="row-facts">
+        ${pay ? `<span class="pay" title="${esc(pay.title)}">${esc(pay.value)}/hr${pay.currency ? ` <small>${esc(pay.currency)}</small>` : ''}</span>` : `<span class="pay none">${job.desc ? 'Pay not listed' : 'Pay unknown'}</span>`}
+        <span class="posted" title="${esc(posted.title)}">${esc(posted.text)}</span>
+      </div>
       <div class="row-sub">${sub}${job.tier === 'top' ? ' <span class="badge top">Top tier</span>' : ''}${job.coop ? ' <span class="badge">Co-op</span>' : ''}</div>
     </div>
     <div class="row-side">
@@ -263,11 +269,13 @@ export function drawerHtml(job, { description, loadingDescription, extension, no
   const saved = Boolean(state.saved[job.id]);
   const hidden = Boolean(state.hidden[job.id]);
   const age = ageLabel(job, now);
+  const pay = payLabel(job);
   const facts = [
+    ['Pay', pay ? `${pay.value}/hr${pay.currency ? ` ${pay.currency}` : ''}${pay.original ? ` (${pay.original})` : ''}` : job.desc ? 'Not listed' : 'Unknown'],
     ['Location', job.locations?.length ? job.locations.slice(0, 4).join(' / ') + (job.locations.length > 4 ? ` +${job.locations.length - 4}` : '') : REGION_LABELS[job.regions?.[0]] || '—'],
     ['Term', [job.terms?.join(', '), job.duration].filter(Boolean).join(' · ') || 'Not specified'],
     ['Discovered', job.gone ? '—' : job.discoveredAt ? timeAgo(job.discoveredAt, now) : job.baseline ? 'Before tracking began' : timeAgo(job.firstSeenAt, now)],
-    ['Posted', job.postedAt ? formatDate(job.postedAt, true) : 'Unknown'],
+    ['Posted', job.postedAt ? `${postedDay(job, true)}${job.postedFrom === 'feed' ? ' (feed date)' : ''}` : 'Not given by employer'],
     ['Focus', job.spec || '—'],
     ['Found via', (job.sources || []).map((s) => SOURCE_LABELS[s] || s).join(', ') || '—'],
   ];

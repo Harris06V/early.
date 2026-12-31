@@ -142,6 +142,12 @@ main { flex: 1; outline: none; padding-bottom: 40px; }
 .row.closed .row-title, .row.closed .row-meta { opacity: 0.45; }
 .row-title { font-weight: 500; font-size: 14.5px; letter-spacing: -0.005em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .row-meta { color: var(--text-2); font-size: 13px; margin-top: 3px; }
+.row-facts { display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: baseline; margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.row-facts .pay { color: var(--text); font-weight: 600; }
+.row-facts .pay small { color: var(--text-3); font-size: 11px; font-weight: 500; }
+.row-facts .pay.none { color: var(--text-4); font-weight: 400; }
+.row-facts .posted { color: var(--text-2); }
+.row.closed .row-facts { opacity: 0.45; }
 .row-sub { color: var(--text-3); font-size: 12.5px; margin-top: 3px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .row-sub .dot::before { content: '·'; margin-right: 8px; color: var(--text-4); }
 .row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; min-width: 96px; }
@@ -215,6 +221,7 @@ main { flex: 1; outline: none; padding-bottom: 40px; }
 .drawer .company-line { display: flex; align-items: center; gap: 12px; color: var(--text-2); }
 .drawer .company-line b { color: var(--text); font-weight: 500; font-size: 15px; display: block; }
 .drawer .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; margin: 22px 0; }
+.drawer .fact:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .drawer .fact { background: var(--surface); padding: 12px 14px; }
 .drawer .fact span { display: block; color: var(--text-3); font-size: 11.5px; margin-bottom: 2px; }
 .drawer .fact b { font-weight: 450; font-size: 13.5px; }

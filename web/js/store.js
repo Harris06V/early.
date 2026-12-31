@@ -74,8 +74,8 @@ export function applyRecords(data) {
 export const onChange = (fn) => listeners.add(fn);
 
 export function snapshot(job) {
-  const { id, title, company, domain, url, locations, terms, tier, regions } = job;
-  return { id, title, company, domain, url, locations, terms, tier, regions };
+  const { id, title, company, domain, url, locations, terms, tier, regions, pay, postedAt, postedPrecise, postedFrom } = job;
+  return { id, title, company, domain, url, locations, terms, tier, regions, pay, postedAt, postedPrecise, postedFrom };
 }
 
 export function toggleSaved(job) {
